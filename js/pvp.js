@@ -474,6 +474,8 @@ export function createPvp(api) {
         const by = players.get(m.by), nx = (P.x - (by?.x ?? P.x - 1)) || 1, ny = P.y - (by?.y ?? P.y), d = Math.hypot(nx, ny) || 1;
         P.vx += nx / d * 300; P.vy += ny / d * 300;
         api.popup('NIPPED!', P.x, P.y + P.len * 0.8, 'ouch');
+        sample('hurt', 0.6);
+        api.kick(0.012);
         buzz(40);
       } else {
         G.meter += m.gain;
@@ -481,6 +483,8 @@ export function createPvp(api) {
         api.popup(`TAIL BITE! +${m.points}`, P.x, P.y + P.len, 'combo');
         api.burst(P.x, P.y, 12, 160);
         beep(260, 120, 0.06, 'square', 0.6);
+        sample('bite', 0.6, 1.3);
+        api.kick(0.008);
         buzz(30);
         M.grown();
       }
@@ -500,9 +504,13 @@ export function createPvp(api) {
         const nx = (P.x - (by?.x ?? P.x - 1)) || 1, ny = P.y - (by?.y ?? P.y), m = Math.hypot(nx, ny) || 1;
         P.vx = nx / m * 700; P.vy = ny / m * 700;
         api.popup('SPAT OUT!', P.x, P.y + P.len, 'combo');
+        sample('hurt', 0.7);
+        api.kick(0.012);
         if (host) addFeed(`${me.name} spat out ${by?.name}!`, true); else room.send({ $: 'spat', by: byId });
         return;
       }
+      sample('hurt', 0.9, 0.75);
+      api.kick(0.025);
       M.died(by?.name ?? 'a fish', null, byId);
     }
     function botBitten(b, a) {
@@ -536,6 +544,8 @@ export function createPvp(api) {
       mine().eats++;
       api.popup(`+${m.pts.toLocaleString()}`, P.x, P.y + P.len, 'gold');
       api.burst(P.x, P.y, 30, 260);
+      sample('bite', 0.9, 0.8);
+      api.kick(0.018);
       jingle([523, 784, 1047, 1319], 70);
       buzz(80);
       M.grown();

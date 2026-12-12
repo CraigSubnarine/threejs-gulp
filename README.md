@@ -2,7 +2,7 @@
 
 **Gulp!**: a fish-eat-fish game in three.js. You're a small fish: eat smaller fish to grow, and stay away from bigger ones. It has a 3D look with 2D gameplay: low-poly fish built in code, real lighting and underwater fog, and you swim on a flat side-view plane.
 
-No build step and no asset files: three.js loads from a CDN through an import map, every fish and coral is built from simple 3D shapes in code, and the sounds are synthesized.
+No build step: three.js loads from a CDN through an import map, every fish and coral is built from simple 3D shapes in code, and the sounds are synthesized, with a few real hit sounds in `assets/sound` (Kenney, CC0).
 
 - **Play:** https://craigsubnarine.github.io/threejs-gulp/
 - **Repo:** https://github.com/CraigSubnarine/threejs-gulp

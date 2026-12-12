@@ -26,10 +26,16 @@ const camera = new THREE.PerspectiveCamera(FOV, 1, 50, 14000);
 // The camera looks at a point on the play plane from above and in front (CAMERA.tilt), swung round a little
 // (yaw) as you swim. dist sets how much of the plane it shows.
 const cam = { x: 0, y: 0, dist: camDist(VIEW_H[2]), yaw: 0 };
+// Screen kick on hits: a quick, mostly up-and-down nudge that dies away in about 0.1 s. Off when the device asks for
+// less motion. shake is a share of the camera distance; freeze is the hit-stop left, in seconds.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let shake = 0, freeze = 0;
+const kick = power => { if (!calm.matches) shake = Math.max(shake, power); };
 function placeCamera() {
   const pitch = CAMERA.tilt * DEG, flat = Math.cos(pitch) * cam.dist;
-  camera.position.set(cam.x + Math.sin(cam.yaw) * flat, cam.y + Math.sin(pitch) * cam.dist, Math.cos(cam.yaw) * flat);
-  camera.lookAt(cam.x, cam.y, 0);
+  const x = cam.x + (Math.random() - 0.5) * shake * cam.dist * 0.6, y = cam.y + (Math.random() - 0.5) * shake * cam.dist * 2;
+  camera.position.set(x + Math.sin(cam.yaw) * flat, y + Math.sin(pitch) * cam.dist, Math.cos(cam.yaw) * flat);
+  camera.lookAt(x, y, 0);
   camera.updateMatrixWorld();
   view = viewRect();
 }
@@ -567,6 +573,8 @@ function smash(id, remote = false) {
   G.score += pts;
   popup(`SMASH! +${pts}`, P.x, P.y + P.len, 'combo');
   beep(110, 260, 0.08, 'sawtooth', 0.5);
+  sample('bite', 0.8, 0.75);
+  kick(0.016);
   buzz(120);
 }
 
@@ -600,6 +608,8 @@ function bitten(f) {
   popup(save, P.x, P.y + P.len, 'combo');
   burst(P.x, P.y, 20, 200);
   beep(160, 200, 0.06, 'square', 2);
+  sample('hurt', 0.7);
+  kick(0.012);
   buzz(80);
   return false;
 }
@@ -627,6 +637,8 @@ function eat(f) {
   burst(f.x, f.y, 6 + Math.min(f.tier, 3) * 4);
   P.pulse = 1;
   beep(380 + Math.min(f.tier, 3) * 140 + Math.min(G.combo, COMBO_MAX) * 40, 70, 0.06, 'square', 0.5);
+  sample('eat', 0.45 + Math.max(0, Math.min(f.tier, 3)) * 0.12, 1.3 - Math.max(0, Math.min(f.tier, 3)) * 0.15); // bigger fish, deeper crunch
+  if (f.tier >= 2) kick(0.004);
   if (v === 'golden') jingle([1319, 1568, 2093], 60);
   buzz(15);
   if (G.pvp) return G.pvp.grown();
@@ -653,6 +665,9 @@ function die(f) {
   burst(P.x, P.y, 30, 220);
   boom(400, 0.12);
   beep(300, 400, 0.06, 'sawtooth', 0.25);
+  sample('hurt', 0.9, 0.75);
+  kick(0.025);
+  freeze = 0.1;
   buzz(250);
 }
 
@@ -720,6 +735,8 @@ function takePearl(o, granted = false) {
 function snapOn(o) {
   beep(120, 160, 0.08, 'square', 0.5);
   boom(200, 0.08);
+  sample('bite', 0.6, 1.3);
+  kick(0.01);
   if (P.tier <= OYSTER.catchTier && !G.stats.oysterProof) { bitten({ s: { name: 'oyster' }, x: o.x, y: o.y }); return; }
   P.stun = OYSTER.pinch * G.stats.stun; // too big to swallow: just a nasty pinch
   P.vy = 520;
@@ -1052,9 +1069,12 @@ function biteApex(A) {
   P.vy = ny / m * 500;
   P.boost = 0;
   if (!A.a.lair) { A.vx -= nx / m * 200; A.vy -= ny / m * 200; }
-  burst(P.x, P.y, 16, 200);
+  burst(P.x, P.y, 28, 260);
   beep(200, 120, 0.07, 'square', 0.5);
   boom(150, 0.06);
+  sample('bite', 0.9, dmg > 1 ? 0.85 : 1);
+  kick(dmg > 1 ? 0.018 : 0.012);
+  freeze = dmg > 1 ? 0.1 : 0.07;
   buzz(50);
   if (A.hp <= 0) return apexDefeated(A);
   const ph = apexPhase(A.hp, A.maxHp, A.a.phases.length);
@@ -1062,6 +1082,7 @@ function biteApex(A) {
     A.stage = ph;
     popup(`"${A.a.rage}"`, A.x, A.y + A.len * 0.35, 'taunt');
     boom(500, 0.12);
+    kick(0.018);
     A.mode = A.a.lair ? 'retract' : 'circle';
     A.t = A.a.lair ? 0.45 : 1.2;
   } else if (A.a.lair) { A.mode = 'retract'; A.t = 0.45; A.left = 0; } // bitten: it yanks itself back in
@@ -1083,6 +1104,9 @@ function apexDefeated(A) {
   burst(A.x, A.y, 60, 400);
   jingle([523, 659, 784, 1047, 1319, 1568], 100);
   boom(700, 0.14);
+  sample('bite', 1, 0.6);
+  kick(0.03);
+  freeze = 0.12;
   buzz(300);
   $('boss').hidden = true;
 }
@@ -1194,6 +1218,8 @@ function buy(id) {
 
 // One step of the game. dt in seconds.
 function update(dt) {
+  if (freeze > 0) { freeze -= dt; return; } // hit-stop: hold the picture for a beat on a big hit
+  shake = shake > 0.0005 ? shake * Math.exp(-dt * 14) : 0;
   G.t += dt;
   const play = G.mode === 'play';
   if (play) updatePlayer(dt);
@@ -1268,7 +1294,7 @@ function startPvpLevel(m) {
   updateHud();
 }
 const pvp = createPvp({ THREE, G, P, scene, cam, camera, icons, makeFish, classSpec, spawnFish, removeFish, speciesAt, spawn, rectAround, spawnPickup, removePickup,
-  takePickup, takePearl, pickupWorld, smash, burst, popup, banner, ring, indicate, pose, startPvpLevel, makeBadge, view: () => view, screen: () => ({ w: viewW, h: viewH, left: viewLeft }),
+  takePickup, takePearl, pickupWorld, smash, kick, burst, popup, banner, ring, indicate, pose, startPvpLevel, makeBadge, view: () => view, screen: () => ({ w: viewW, h: viewH, left: viewLeft }),
   toMenu: () => toMenu() });
 
 // ---------- Called by the menus (ui.js) ----------
@@ -1305,6 +1331,7 @@ let last = 0;
 window.game = {
   manual: false, // the playtest sets this and steps the game itself
   startRun, toMenu, update, render, spawnFish, speciesAt, boost, nextLevel, buy, spawnPickup, enterWorld, pvp, G, cam, camera, icons,
+  get shake() { return shake; },
   get info() { return { score: G.score, level: G.level, world: G.world, shards: G.shards.size, worldPearls: G.worldPearls, zone: G.zone.name, index: G.index, spot: G.spot.name, tier: P.tier, points: G.points, owned: G.owned, stats: G.stats, free: G.cls.free }; },
 };
 addEventListener('resize', resize);

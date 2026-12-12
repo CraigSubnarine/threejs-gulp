@@ -22,10 +22,33 @@ function noteProgress({ level = 0, score = 0, apex = false, portal = false }) {
   store.set('gulp-progress', progress);
 }
 
-// ---------- Sound: tiny synth notes and noise bursts, no audio files. ----------
+// ---------- Sound: synth notes and noise bursts, with real hits layered on top (assets/sound: Kenney, CC0). ----------
 // Browsers (iPhones especially) only allow sound after a tap or key press, so the audio is created on the first one.
 let audio;
-function unlockAudio() { try { audio ??= new AudioContext(); audio.resume(); } catch {} }
+const SAMPLE = {};
+// ponytail: a sample that can't load or decode (older iPhones and .ogg) just leaves the synth sound on its own.
+function unlockAudio() {
+  try {
+    if (!audio) {
+      audio = new AudioContext();
+      for (const k of ['eat', 'bite', 'hurt'])
+        fetch(`assets/sound/${k}.ogg`).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b)).then(buf => { SAMPLE[k] = buf; }).catch(() => {});
+    }
+    audio.resume();
+  } catch {}
+}
+// Plays a loaded sample, its pitch nudged each time so repeats don't sound stamped out.
+function sample(k, vol = 0.5, rate = 1) {
+  if (!SAMPLE[k] || !settings.sound) return;
+  try {
+    const s = audio.createBufferSource(), g = audio.createGain();
+    s.buffer = SAMPLE[k];
+    s.playbackRate.value = rate * (0.92 + Math.random() * 0.16);
+    g.gain.value = vol;
+    s.connect(g).connect(audio.destination);
+    s.start();
+  } catch {}
+}
 addEventListener('pointerup', unlockAudio);
 addEventListener('keydown', unlockAudio);
 function beep(freq, ms = 60, vol = 0.05, type = 'triangle', slide = 0) {

@@ -235,13 +235,15 @@ async function run(browser, name, options) {
       Object.assign(P, { x: c.x - 1500, y: c.y + 900, vx: 0, vy: 0 });
       for (let i = 0; i < 90; i++) game.update(1 / 60);
       const f = __put('snapper', 1500 - c.r - 90, -900, 1); // a calm fish swimming straight at the rock
-      let touching = 0, worst = 0;
+      let touching = 0, worst = 0, lived = 0;
       for (let i = 0; i < 180; i++) {
         game.update(1 / 60);
+        if (!game.G.fish.includes(f)) break; // it left the screen and was removed: a frozen position proves nothing
+        lived++;
         touching = Math.hypot(f.x - c.x, f.y - c.y) < c.r + f.len * 0.4 ? touching + 1 : 0;
         worst = Math.max(worst, touching);
       }
-      return { worst, gone: !game.G.fish.includes(f), away: Math.round(Math.hypot(f.x - c.x, f.y - c.y) - c.r - f.len * 0.4) };
+      return { worst, lived, gone: !game.G.fish.includes(f), away: Math.round(Math.hypot(f.x - c.x, f.y - c.y) - c.r - f.len * 0.4) };
     }, rock);
     check(`${name}: a calm fish that hits a rock goes round or turns back, instead of grinding on it`, unstick.worst < 90 && (unstick.gone || unstick.away > 0), JSON.stringify(unstick));
   }
@@ -647,11 +649,14 @@ async function run(browser, name, options) {
   await hold();
   const bite1 = await page.evaluate(() => { const A = game.G.apex, P = __P(); Object.assign(A, { hp: A.maxHp, stage: 0 }); /* it may have been nipped while it struck around you */ P.x = -A.len / 2 - 10; P.y = 0; game.update(1 / 60); return A.hp; });
   check(`${name}: biting its tail takes off 1`, bite1 === 5, String(bite1));
+  check(`${name}: a boss bite kicks the screen and holds it a beat`, await page.evaluate(() => { const t = game.G.t, kicked = game.shake > 0; game.update(0.2); return kicked && game.G.t === t; }));
   await hold();
   await page.evaluate(() => { const A = game.G.apex, P = __P(); Object.assign(P, { x: -A.len / 2 - 10, y: 0, face: 1, charge: 1 }); });
   await tap('#boostBtn'); // the real button: it used to do nothing during the apex fight
+  check(`${name}: the hit sounds load`, await page.waitForFunction(() => ['eat', 'bite', 'hurt'].every(k => SAMPLE[k]), null, { timeout: 5000 }).then(() => true, () => false));
   const bite2 = await page.evaluate(() => { const A = game.G.apex, boosting = __P().boost > 0; game.update(1 / 60); return { boosting, hp: A.hp, phase: A.stage, taunt: !!document.querySelector('.pop.taunt') }; });
   check(`${name}: the boost button works in the fight: a boosting bite takes off 2, and at half health it gets angry (phase 2, with a taunt)`, bite2.boosting && bite2.hp === 3 && bite2.phase === 1 && bite2.taunt, JSON.stringify(bite2));
+  await page.evaluate(() => game.update(0.2)); // sit out the hit-stop
   await hold();
   const jaws = await page.evaluate(() => { const A = game.G.apex, P = __P(); Object.assign(P, { x: A.len / 2 - 30, y: 0, safe: 0, shields: 1 }); game.update(1 / 60); const r = { alive: P.alive, shields: P.shields, hp: A.hp }; P.safe = 1e6; return r; });
   check(`${name}: its jaws would eat you (Spines spits you out)`, jaws.alive && jaws.shields === 0 && jaws.hp === 3, JSON.stringify(jaws));
