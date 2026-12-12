@@ -810,7 +810,7 @@ async function run(browser, name, options) {
 
   // ---------- Classes ----------
   await tap('#pauseBtn');
-  await tap('#pause [data-action=menu]');
+  await page.evaluate(() => toMenu()); // (quitting from pause has its own check below)
   await page.evaluate(() => { Object.assign(progress, { bestLevel: 99, bestScore: 1e6, apexBeaten: true, portals: 1 }); store.set('gulp-progress', progress); updateMain(); });
   check(`${name}: reaching the goals unlocks every fish`, await page.evaluate(() => document.querySelectorAll('#classes .locked').length === 0));
   await tap('#main [data-action=play]');
@@ -821,7 +821,7 @@ async function run(browser, name, options) {
   await page.evaluate(() => __step(30));
   await shot('09-barracuda');
   await tap('#pauseBtn');
-  await tap('#pause [data-action=menu]');
+  await page.evaluate(() => toMenu()); // (quitting from pause has its own check below)
   await tap('#main [data-action=play]');
   await tap('[data-cls=orca]');
   await tap('#pick [data-action=go]');
@@ -829,7 +829,7 @@ async function run(browser, name, options) {
   await page.evaluate(() => __step(30));
   await shot('09-orca');
   await tap('#pauseBtn');
-  await tap('#pause [data-action=menu]');
+  await page.evaluate(() => toMenu()); // (quitting from pause has its own check below)
   await tap('#main [data-action=play]');
   await tap('[data-cls=swordfish]');
   await tap('#pick [data-action=go]');
@@ -851,7 +851,13 @@ async function run(browser, name, options) {
 
   // ---------- Back to the menu ----------
   await tap('#pauseBtn');
-  await tap('#pause [data-action=menu]');
+  const had = await page.evaluate(() => (game.G.score = Math.max(game.G.score, 500)));
+  await tap('#quitBtn');
+  check(`${name}: one tap on Main menu only asks`, await page.evaluate(() => app.state === 'paused' && document.getElementById('quitBtn').textContent.startsWith('Tap again')));
+  await tap('#quitBtn');
+  const quit = await page.evaluate(() => ({ state: app.state, score: document.getElementById('overScore').textContent, who: document.getElementById('overWho').textContent, best: store.get('gulp-best', {}).score }));
+  check(`${name}: the second tap ends the run and keeps the score`, quit.state === 'over' && quit.score === `Score ${had.toLocaleString('en-US')}` && quit.who.startsWith('You ended') && quit.best >= had, JSON.stringify(quit));
+  await tap('#over [data-action=menu]');
   const menu = await page.evaluate(() => ({ state: app.state, hud: document.getElementById('hud').hidden, best: document.getElementById('mainBest').textContent }));
   check(`${name}: Main menu from pause, with the best score`, menu.state === 'menu' && menu.hud && menu.best.startsWith('Best:'), JSON.stringify(menu));
   check(`${name}: no page errors`, !errors.length, errors.slice(0, 3).join(' | '));

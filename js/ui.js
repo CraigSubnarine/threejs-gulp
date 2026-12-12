@@ -73,6 +73,7 @@ function showScreen(id) {
   $('ui').hidden = !id;
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
   if (id) $(id).querySelector('.primary, button')?.focus({ preventScroll: true });
+  if (id === 'pause') { delete $('quitBtn').dataset.sure; $('quitBtn').textContent = 'Main menu'; }
   const playing = app.state === 'playing';
   $('pauseBtn').hidden = !playing;
   $('boostBtn').hidden = !playing;
@@ -122,6 +123,14 @@ function toMenu() {
   window.game?.toMenu();
   updateMain();
   showScreen('main');
+}
+// Main menu from pause ends a solo run. It takes a second tap, then counts like any other run (best, leaderboard).
+function quitRun(btn) {
+  const i = game.info;
+  if (game.pvp.match || !i.score) return toMenu();
+  if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Tap again to end the run'; return; }
+  game.toMenu(); // the sea goes back to being the backdrop, so nothing can eat you twice
+  runOver({ score: i.score, level: i.level, world: i.world + 1, shards: i.shards });
 }
 function pauseGame() {
   if (app.state !== 'playing') return;
@@ -464,7 +473,8 @@ function runOver({ score, level, eatenBy, world = 1, shards = 0 }) {
     store.set('gulp-best', best);
   }
   app.state = 'over';
-  $('overWho').textContent = `Gulped by ${/^[aeiou]/i.test(eatenBy) ? 'an' : 'a'} ${eatenBy} on level ${level}, in world ${world} (${shards}/${LEVELS_PER_ZONE} shards).`;
+  const how = eatenBy ? `Gulped by ${/^[aeiou]/i.test(eatenBy) ? 'an' : 'a'} ${eatenBy}` : 'You ended the run';
+  $('overWho').textContent = `${how} on level ${level}, in world ${world} (${shards}/${LEVELS_PER_ZONE} shards).`;
   $('overScore').textContent = `Score ${score.toLocaleString()}`;
   $('overBest').textContent = isBest ? 'New best!' : `Best: ${best.score.toLocaleString()}`;
   const fresh = CLASSES.filter(c => unlockedClasses().includes(c.key) && !before.includes(c.key)).map(c => c.name);
@@ -492,6 +502,7 @@ $('ui').addEventListener('click', e => {
   else if (action === 'go') startRun();
   else if (action === 'resume') resumeGame();
   else if (action === 'menu') toMenu();
+  else if (action === 'quit') quitRun(btn);
   else if (action === 'online') openOnline();
   else if (action === 'pvp-create') goOnline(false);
   else if (action === 'pvp-join') goOnline(true);
