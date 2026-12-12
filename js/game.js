@@ -172,12 +172,12 @@ function updateHud() {
   G.pvp?.hud();
 }
 
-// An arrow at the edge of the screen pointing the way to the level's shard (Shard Sense) or to a lair apex's rock,
+// An arrow at the edge of the screen pointing the way to the portal, the level's shard (Shard Sense) or a lair apex's rock,
 // while it's off screen.
 function shardArrow() {
   const el = $('shardArrow');
   let show = false;
-  const target = G.apex?.mode === 'lurk' ? G.lair : G.stats.shardSense && G.phase === 'swim' ? G.shard : null;
+  const target = G.portal ?? (G.apex?.mode === 'lurk' ? G.lair : G.stats.shardSense && G.phase === 'swim' ? G.shard : null);
   if (target) {
     tmp.set(target.x, target.y, 0).project(camera);
     if (Math.abs(tmp.x) > 0.92 || Math.abs(tmp.y) > 0.92) {
@@ -1115,7 +1115,11 @@ function worldEnd() {
   const n = G.shards.size;
   if (n < LEVELS_PER_ZONE) return levelCleared('ZONE CLEAR!', ` · the portal is dark: ${n}/${LEVELS_PER_ZONE} shards`);
   G.phase = 'portal';
-  const side = P.x > 0 ? -1 : 1, x = clamp(P.x + side * Math.min(520, (view.x1 - view.x0) * 0.3), -WORLD.x + 300, WORLD.x - 300), y = clamp(P.y + 120, -WORLD.y + 400, WORLD.y - 400);
+  const side = P.x > 0 ? -1 : 1, x = clamp(P.x + side * Math.min(520, (view.x1 - view.x0) * 0.3), -WORLD.x + 300, WORLD.x - 300);
+  let y = clamp(P.y + 120, -WORLD.y + 400, WORLD.y - 400);
+  // Lift it into open water, so your fish can reach its middle from any side. Rocks stand on the sea floor.
+  const room = P.len * SHAPE_R[G.cls.spec.shape] + 60;
+  while (G.circles.some(c => Math.hypot(c.x - x, c.y - y) < c.r + room)) y += 60;
   const obj = makePortal();
   obj.root.position.set(x, y, 0);
   obj.root.scale.setScalar(170);

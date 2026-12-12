@@ -137,6 +137,9 @@
   .hex:focus-visible { outline: none; transform: scale(1.15); }
   @keyframes hexglow { 50% { filter: brightness(1.45); } }
   #treeDetail { min-height: 2.6em; margin: 0; }
+  /* Short screens scroll these panels: the buttons that move you on stay pinned to the bottom. */
+  #treeFoot, #pvpStart { position: sticky; bottom: 0; z-index: 2; flex-shrink: 0; }
+  #treeFoot { display: flex; flex-direction: column; gap: 8px; background: #10181d; }
   .treeBtns { display: flex; gap: 8px; }
   .treeBtns button { flex: 1; }
   #treeCombosBox { text-align: left; color: #8aa0aa; font-size: .85rem; }
@@ -355,10 +358,12 @@
     <p class="big" id="treePoints"></p>
     <div id="treeTabs"></div>
     <div id="treeGrid"></div>
+    <div id="treeFoot">
     <p class="hint" id="treeDetail"></p>
     <div class="treeBtns">
       <button class="primary" data-action="learn" id="learnBtn" hidden>Learn</button>
       <button data-action="next" id="treeNext">Next level</button>
+    </div>
     </div>
     <details id="treeCombosBox"><summary>Combos</summary><div id="treeCombos"></div></details>
   </section>

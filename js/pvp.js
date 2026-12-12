@@ -147,7 +147,7 @@ export function createPvp(api) {
 
   function createMatch(msg, s) {
     const host = room.isHost, players = new Map(), feed = [], arrows = [], recent = new Map(); // recent: fish ids I just ate (ignore them in snapshots)
-    let sendT = 0, snapT = 0, boardT = 0, seaT = 0, crownId = null, countdown = PVP.countdown, respawnT = 0, watchId = null, tick = 0;
+    let sendT = 0, snapT = 0, boardT = 0, seaT = 0, crownId = null, countdown = PVP.countdown, respawnT = 0, watchId = null, tick = 0, quiet = 0; // quiet: seconds since a guest last heard from the host
     const crown = makeCrown();
     crown.visible = false;
     scene.add(crown);
@@ -258,6 +258,12 @@ export function createPvp(api) {
           crown.rotation.y += dt * 2;
         }
         if (!host) M.mirror(dt);
+        // The host's phone runs the match. If it goes quiet (locked, or switched app), say so, then end on the scores.
+        if (!host && !M.over) {
+          const was = Math.floor(quiet), now = Math.floor(quiet += dt);
+          if (now >= 20) finish((pvpWinner(s.mode, list(), { timeUp: true }) ?? list()).map(e => e.id));
+          else if (now > was && now >= 3) api.banner('WAITING FOR THE HOST', `Their game is paused. Ending in ${20 - now} s`, 1200);
+        }
         // Network: my fish out, and (the host) the sea to each guest.
         if ((sendT -= dt) <= 0 && !host) {
           sendT = 1 / PVP.stateHz;
@@ -380,6 +386,7 @@ export function createPvp(api) {
         else if (m.$ === 'spat') addFeed(`${e.name} spat out ${players.get(m.by)?.name ?? 'a bite'}!`, true);
       },
       fromHost(m) { // a guest hears from the host
+        quiet = 0;
         if (m.$ === 'w') return snapshot(m);
         if (m.$ === 'bite') return bitten(m.by);
         if (m.$ === 'nip' || m.$ === 'nipped') return nipped(m);

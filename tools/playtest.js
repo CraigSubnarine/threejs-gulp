@@ -503,6 +503,22 @@ async function run(browser, name, options) {
   await shot('05-over');
 
   // ---------- A full level, the skill tree, and keeping your size ----------
+  // The portal opens in open water, even when you finish right under a rock.
+  const blocked = await page.evaluate(() => {
+    const G = game.G, P = __P(), at = { x: P.x, y: P.y };
+    for (let i = 0; i < 5; i++) G.shards.add(i);
+    let bad = 0;
+    for (const c of G.circles) {
+      Object.assign(P, { x: c.x, y: c.y - 120 });
+      Object.assign(G, { phase: 'apexdown', phaseT: 0.001 }); // the apex has just gone: the game opens the portal
+      __step(1);
+      if (!G.portal || G.circles.some(k => Math.hypot(k.x - G.portal.x, k.y - G.portal.y) < k.r + 60)) bad++;
+    }
+    Object.assign(P, at);
+    G.shards.clear();
+    return bad;
+  });
+  check(`${name}: the portal never opens inside a rock`, blocked === 0, String(blocked));
   await tap('#over [data-action=play]');
   const again = await page.evaluate(() => ({ state: app.state, score: game.G.score, level: game.G.level, alive: __P().alive, tier: __P().tier, owned: game.G.owned.length }));
   check(`${name}: Play again starts fresh`, again.state === 'playing' && again.score === 0 && again.level === 1 && again.alive && again.tier === 1 && again.owned === 0, JSON.stringify(again));
@@ -518,6 +534,15 @@ async function run(browser, name, options) {
   const widened = await page.evaluate(() => ({ state: app.state, len: __P().len, screen: __onScreen() }));
   check(`${name}: you keep your size while the view widens, then the skill tree opens`, widened.state === 'tree' && Math.abs(widened.len - len0) < 1 && (await visible(page, 'tree')), JSON.stringify({ ...widened, len0 }));
   await shot('06-tree');
+  // Short screens (a phone held sideways, a 720p computer): Next level stays on screen.
+  const size = page.viewportSize();
+  for (const s of [{ width: 667, height: 375 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(s);
+    const on = await page.evaluate(() => { const r = document.getElementById('treeNext').getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; });
+    check(`${name}: at ${s.width}x${s.height} Next level is on screen`, on);
+    await shot(`06-tree-${s.width}`);
+  }
+  await page.setViewportSize(size);
   const tree = await page.evaluate(() => ({ points: game.G.points, open: document.querySelectorAll('.hex.open').length, owned: document.querySelectorAll('.hex.owned').length, text: document.getElementById('treePoints').textContent }));
   if (options.hasTouch) await tap('[data-tab=fins]'); // a phone shows one branch at a time
   check(`${name}: the tree offers the top node of each branch for 1 point`, tree.points === 1 && tree.open === 3 && tree.owned === 0 && tree.text.startsWith('1 skill point'), JSON.stringify(tree));

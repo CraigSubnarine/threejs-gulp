@@ -96,6 +96,13 @@ function harness() {
     check("guests see the host's settings and the bot", seen.s.time === 180 && seen.s.rain && seen.bot && seen.n === all().length + 1, JSON.stringify(seen));
     const full = await pages.host.evaluate(() => { for (let i = 0; i < 9; i++) game.pvp.addBot(); return game.pvp.state.players.length; });
     check('a room holds at most 8 fish', full === 8, String(full));
+    await pages.host.evaluate(() => pvpUi.lobby(game.pvp.state, true)); // the room was made without the menus: open its screen
+    for (const s of [{ width: 375, height: 667 }, { width: 812, height: 375 }]) { // the last one is the size the pages had
+      await pages.host.setViewportSize(s);
+      const on = await pages.host.evaluate(() => { const r = document.getElementById('pvpStart').getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; });
+      check(`with a full room at ${s.width}x${s.height}, Start is on screen`, on);
+      await shot(pages.host, `00-lobby-full-${s.width}`);
+    }
     await pages.host.evaluate(() => { while (game.pvp.state.players.length > 0 && game.pvp.state.players.filter(p => p.bot).length > 1) game.pvp.removeBot(); });
     await wait(REAL ? 1500 : 200);
 
@@ -208,6 +215,21 @@ function harness() {
     await run(60 * 3);
     const lfs = await Promise.all(all().map(p => p.evaluate(() => ({ state: app.state, title: document.getElementById('resultsTitle').textContent }))));
     check('the last fish swimming wins', lfs[0].title === 'YOU WIN!' && lfs.every(r => r.state === 'results'), JSON.stringify(lfs));
+
+    // ---------- The host goes quiet (a locked phone): a warning, then the scores ----------
+    await pages.host.evaluate(() => { game.pvp.rematch(); game.pvp.setSettings({ mode: 'points', time: 180 }); });
+    await wait(REAL ? 1500 : 200);
+    await pages.host.evaluate(() => game.pvp.start());
+    await wait(REAL ? 1500 : 200);
+    await run(60 * 3 + 40);
+    const alone = async seconds => { await pages.a.evaluate(n => __step(n), 60 * seconds); return pages.a.evaluate(() => ({ state: app.state, over: __m().over, title: document.getElementById('bannerTitle').textContent })); };
+    const waiting = await alone(5);
+    check('a guest is told when the host goes quiet', !waiting.over && waiting.title === 'WAITING FOR THE HOST', JSON.stringify(waiting));
+    await run(30); // the host is back
+    const hostBack = await alone(17);
+    check("a host who comes back carries on the match", !hostBack.over, JSON.stringify(hostBack));
+    const gone = await alone(8);
+    check('after 20 s of silence the match ends on the scores', gone.over && gone.state === 'results', JSON.stringify(gone));
 
     // ---------- The host leaves ----------
     await pages.host.evaluate(() => { game.pvp.leave(); toMenu(); });
