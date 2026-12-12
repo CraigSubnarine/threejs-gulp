@@ -521,7 +521,9 @@ $('ui').addEventListener('click', e => {
     drawTree();
   } else if (action === 'next') leaveTree();
   else if (action === 'dive') diveIn();
-  else if (action === 'play') { if (btn.closest('#main')) { buildClassPicker(); showScreen('pick'); } else startRun(); } // from the menu: choose your fish first; Play again: same fish
+  else if (action === 'play') { // from the menu: choose your fish, once there's more than the Shark; Play again: same fish
+    if (btn.closest('#main') && unlockedClasses().length > 1) { buildClassPicker(); showScreen('pick'); } else startRun();
+  }
   else if (action === 'go') startRun();
   else if (action === 'resume') resumeGame();
   else if (action === 'menu') toMenu();

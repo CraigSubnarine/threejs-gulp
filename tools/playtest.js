@@ -93,14 +93,18 @@ async function run(browser, name, options) {
   check(`${name}: main menu on load`, await visible(page, 'main'));
   check(`${name}: Back to Arcade link`, await page.evaluate(() => !!document.querySelector('#main a[href="../"]')));
   check(`${name}: fish swim behind the menu`, await page.evaluate(() => game.G.fish.length > 5));
-  await tap('#main [data-action=play]'); // Play first asks which fish
-  check(`${name}: Play opens the fish picker`, await visible(page, 'pick'));
+  await tap('#main [data-action=play]'); // nothing to choose yet: straight into the sea
+  check(`${name}: with only the Shark unlocked, Play goes straight in`, await page.evaluate(() => app.state === 'playing' && game.G.cls.key === 'shark') && !(await visible(page, 'pick')));
+  const was = await page.evaluate(() => { toMenu(); const was = progress.bestLevel; progress.bestLevel = 3; return was; }); // unlocks a second fish
+  await tap('#main [data-action=play]');
+  check(`${name}: once a second fish is unlocked, Play opens the fish picker`, await visible(page, 'pick'));
   const picker = await page.evaluate(() => ({ n: document.querySelectorAll('#classes .cls').length, locked: document.querySelectorAll('#classes .locked').length, sel: document.querySelector('#classes .sel')?.dataset.cls }));
-  check(`${name}: the picker shows 4 starters, 3 locked, the Shark picked`, picker.n === 4 && picker.locked === 3 && picker.sel === 'shark', JSON.stringify(picker));
-  await tap('[data-cls=barracuda]');
-  check(`${name}: a locked fish says how to unlock it`, (await page.evaluate(() => document.getElementById('classInfo').textContent)).includes('Reach level 3'));
+  check(`${name}: the picker shows 4 starters, 2 still locked, the Shark picked`, picker.n === 4 && picker.locked === 2 && picker.sel === 'shark', JSON.stringify(picker));
+  await tap('[data-cls=orca]');
+  check(`${name}: a locked fish says how to unlock it`, (await page.evaluate(() => document.getElementById('classInfo').textContent)).includes("Beat the reef's apex"));
   await tap('#pick [data-action=menu]');
   check(`${name}: Back returns to the main menu`, await visible(page, 'main'));
+  await page.evaluate(was => { progress.bestLevel = was; updateMain(); }, was); // a new player again
   await shot('01-menu');
 
   // ---------- Settings ----------
@@ -117,7 +121,6 @@ async function run(browser, name, options) {
 
   // ---------- A run starts ----------
   await tap('#main [data-action=play]');
-  await tap('#pick [data-action=go]');
   await page.evaluate(() => __step(30));
   const start = await page.evaluate(() => ({ state: app.state, hud: !document.getElementById('hud').hidden, chips: document.querySelectorAll('#chain .chip').length,
     tier: __P().tier, score: game.G.score, level: game.G.level, title: document.getElementById('bannerTitle').textContent, sub: document.getElementById('bannerSub').textContent }));
@@ -950,7 +953,6 @@ async function landscape(browser) {
   const menuFits = await page.evaluate(() => { const r = document.getElementById('main').getBoundingClientRect(); return r.height <= innerHeight; });
   check('landscape: the main menu fits (it scrolls if it has to)', menuFits);
   await page.tap('#main [data-action=play]');
-  await page.tap('#pick [data-action=go]');
   await page.evaluate(() => __step(150));
   const lay = await page.evaluate(() => {
     const c = document.getElementById('view').getBoundingClientRect(), hud = document.getElementById('meterRow').getBoundingClientRect(), b = document.getElementById('boostBtn').getBoundingClientRect();
