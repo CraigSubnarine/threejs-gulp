@@ -230,7 +230,8 @@ export function makeFish(spec, variant = null) {
   const root = new THREE.Group(), yaw = new THREE.Group(), pitch = new THREE.Group(), tail = new THREE.Group();
   root.add(yaw);
   yaw.add(pitch);
-  pitch.add(new THREE.Mesh(p.body, mats.body));
+  const body = new THREE.Mesh(p.body, mats.body);
+  pitch.add(body);
   tail.position.x = -0.46;
   tail.add(new THREE.Mesh(p.tail, mats.fin));
   pitch.add(tail);
@@ -267,7 +268,22 @@ export function makeFish(spec, variant = null) {
     m.scale.set(0.11, 0.045, 0.03);
     pitch.add(m);
   }
-  return { root, yaw, pitch, tail, spikes, mats }; // mats: an apex flashes its own body red when bitten
+  return { root, yaw, pitch, tail, spikes, mats, body }; // mats: an apex flashes its own body red when bitten
+}
+
+// A coloured outline round a fish: its body again, a little bigger and drawn from the inside, so only the edge shows.
+// t is how thick (in body lengths); 0 hides it. Jellies and serpents have no single body, so they get none.
+const rimMats = {}, rimSize = new THREE.Vector3();
+export function setRim(o, color, t) {
+  if (!o.body || (!o.rim && !t)) return;
+  if (!o.rim) {
+    o.body.geometry.computeBoundingBox();
+    o.rim = new THREE.Mesh(o.body.geometry, rimMats[color] ??= new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, fog: false }));
+    o.body.parent.add(o.rim);
+  }
+  o.rim.visible = t > 0;
+  const s = o.body.geometry.boundingBox.getSize(rimSize);
+  o.rim.scale.set(1 + 2 * t / s.x, 1 + 2 * t / s.y, 1 + 2 * t / s.z);
 }
 
 // Small pictures of each fish for the food chain bar, rendered once with a throwaway renderer.

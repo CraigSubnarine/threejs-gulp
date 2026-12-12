@@ -1,7 +1,7 @@
 // Gulp! game: the 3D scene, the camera, the player, the fish and the HUD. Loaded last, as a module. The rules
 // (who eats whom, growth, score, spawns, skills, classes) live in rules.js; this file moves things and draws them.
 import * as THREE from 'three';
-import { makeFish, makeIcons, makeZone, waterAt, makeWarn, bubbleTexture, water, makeOyster, makePickup, makeWreck, makeShard, makePortal, makeLair, makeBadge, makeAura, makeRing } from './art.js';
+import { makeFish, makeIcons, makeZone, waterAt, makeWarn, bubbleTexture, water, makeOyster, makePickup, makeWreck, makeShard, makePortal, makeLair, makeBadge, makeAura, makeRing, setRim } from './art.js';
 import { createPvp } from './pvp.js';
 
 const FOV = 45, DEG = Math.PI / 180, TAN = Math.tan(FOV / 2 * DEG);
@@ -422,6 +422,12 @@ function updatePlayer(dt) {
   P.obj.root.visible = P.safe > 0 && P.safe < 50 && P.alive ? G.t * 8 % 2 < 1.5 : true; // blink while nothing can eat you
   if (G.pvp?.out) P.obj.root.visible = false; // out of a Last Fish Standing match: watching
   indicate(P, { shield: P.shields > 0, rush: P.power?.kind === 'rush' || P.boost > 0 && P.power?.kind === 'rush' });
+  setRim(P.obj, 0xffffff, P.alive ? 0.045 : 0);
+  if (!P.obj.you) {
+    P.obj.root.add(P.obj.you = makeBadge('▼', '#1f6fff', 0.45));
+    P.obj.you.position.y = 0.8;
+  }
+  P.obj.you.visible = P.alive && P.safe > 0 && P.safe < 50;
 }
 // Power-up indicators on a fish (yours, other players', sea fish): a bubble for a shield, a blue glow for Rush,
 // purple for a shrunk fish, sparks over a stunned one. Built the first time one is needed.
@@ -1227,6 +1233,8 @@ function update(dt) {
   if (!G.pvp || G.pvp.isHost) for (const f of [...G.fish]) updateFish(f, dt); // online guests get the sea from the host
   G.pvp?.update(dt);
   if (G.apex) updateApex(dt);
+  // Nearby fish that can eat you get a pulsing red rim. Done here so online guests, whose fish come from the host, get it too.
+  for (const f of G.fish) setRim(f.obj, 0xff2020, play && P.alive && canEat(f, P) && Math.hypot(f.x - P.x, f.y - P.y) < 550 + f.len / 2 ? 0.035 + 0.015 * Math.sin(G.t * 9) : 0);
   if (play && P.alive && G.phase === 'swim') collide();
   updateOysters(dt, play && P.alive && G.phase === 'swim');
   updateShard(dt, play && P.alive && G.phase === 'swim');

@@ -8,7 +8,7 @@
 // second. Eating a sea fish, grabbing a bubble or a pearl is claimed by whoever did it; the host settles ties.
 // Bots (added by the host) are run by the host like extra players.
 import { openRoom, newCode, cleanCode, newId } from './net.js';
-import { makeCrown, makeTag } from './art.js';
+import { makeCrown, makeTag, setRim } from './art.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const r1 = v => Math.round(v);
@@ -244,6 +244,7 @@ export function createPvp(api) {
             api.pose(e, dt);
             e.obj.root.scale.setScalar(e.len);
             api.indicate(e, { shield: e.shields > 0, rush: e.power === 'rush' });
+            setRim(e.obj, 0xff2020, P.alive && canEat(e, P) ? 0.045 : 0); // a player who can eat you
           }
           e.tag.position.set(e.x, e.y + e.len * 0.45 + 70, 30);
           e.tag.scale.set(340, 85, 1);

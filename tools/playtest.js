@@ -470,6 +470,12 @@ async function run(browser, name, options) {
     return { chase: f.chase > 0, warn: !!f.warn, closer: Math.abs(f.x - __P().x) < 300 };
   });
   check(`${name}: a grouper gives chase and flashes a warning`, hunt.chase && hunt.warn && hunt.closer, JSON.stringify(hunt));
+  const rims = await page.evaluate(() => {
+    const big = game.G.fish.find(f => f.s.behavior === 'hunter' && f.tier > __P().tier), small = __put('goby', -150, 60);
+    __step(2);
+    return { you: !!__P().obj.rim?.visible, danger: !!big?.obj.rim?.visible, food: !!small.obj.rim?.visible };
+  });
+  check(`${name}: you have a white outline, a fish that can eat you a red one, food none`, rims.you && rims.danger && !rims.food, JSON.stringify(rims));
   await shot('04-chased');
 
   // ---------- Pause ----------
