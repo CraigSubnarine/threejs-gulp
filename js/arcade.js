@@ -5,6 +5,31 @@
 const ARCADE_URL = 'https://xatgyulmwulwyizghcuc.supabase.co';
 const ARCADE_KEY = 'sb_publishable_xp9EL9y0Zais0aUlKvirpw_frE_AJCf'; // public by design: Row Level Security guards the data
 const NAME_RULE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{1,18}[A-Za-z0-9]$/; // the database checks this too, plus a bad-word list
+// The flag icon every game puts on its menu for suggestions (account.openSuggest()).
+const ARCADE_FLAG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V3.5"/><path d="M5 4h12l-2.5 4L17 12H5" fill="currentColor" fill-opacity=".3"/></svg>';
+const SUGGEST_FORM = `<dialog id="arcade-suggest" aria-labelledby="arcade-suggest-h"><form method="dialog">
+  <h2 id="arcade-suggest-h">${ARCADE_FLAG} Send a suggestion</h2><p class="as-about"></p>
+  <div class="as-kind" role="radiogroup" aria-label="What kind">${['idea:An idea', 'bug:Something broke', 'other:Other'].map((x, i) => `<label><input type="radio" name="kind" value="${x.split(':')[0]}" ${i ? '' : 'checked'}>${x.split(':')[1]}</label>`).join('')}</div>
+  <textarea name="text" maxlength="1000" rows="5" placeholder="What would make it better?" aria-label="Your suggestion"></textarea>
+  <p class="as-note" role="status"></p>
+  <div class="as-row"><button class="as-close" value="cancel" formnovalidate>Close</button><button class="as-send" value="send">Send</button></div></form></dialog>
+<style>
+  #arcade-suggest { box-sizing: border-box; width: min(92vw, 420px); max-height: 92dvh; border: 3px solid #5a4a9a; border-radius: 18px; padding: 16px; background: #1e1838; color: #fff; font: inherit; touch-action: manipulation; }
+  #arcade-suggest::backdrop { background: rgb(0 0 0 / .65); }
+  #arcade-suggest h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 1.25rem; color: #ffd23a; }
+  #arcade-suggest p { margin: 0 0 10px; font-size: .9rem; color: #cfc8ee; }
+  #arcade-suggest .as-kind { display: flex; gap: 6px; margin-bottom: 10px; }
+  #arcade-suggest .as-kind label { flex: 1; display: grid; place-items: center; min-height: 48px; padding: 0 4px; border-radius: 12px; background: #2e2656; font-weight: 700; font-size: .85rem; text-align: center; cursor: pointer; }
+  #arcade-suggest .as-kind input { position: absolute; opacity: 0; pointer-events: none; }
+  #arcade-suggest .as-kind label:has(input:checked) { background: #ffd23a; color: #2a1600; }
+  #arcade-suggest .as-kind label:has(input:focus-visible) { outline: 3px solid #fff; }
+  #arcade-suggest textarea { box-sizing: border-box; width: 100%; min-height: 120px; padding: 10px; border: 2px solid #5a4a9a; border-radius: 12px; background: #120c24; color: #fff; font: inherit; font-size: 16px; resize: vertical; user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+  #arcade-suggest .as-note { min-height: 1.3em; margin: 8px 0 0; color: #ffd23a; font-weight: 700; }
+  #arcade-suggest .as-row { display: flex; gap: 8px; margin-top: 8px; }
+  #arcade-suggest button { flex: 1; min-height: 48px; border: 0; border-radius: 12px; font: inherit; font-weight: 800; cursor: pointer; }
+  #arcade-suggest .as-send { background: #ffd23a; color: #2a1600; } #arcade-suggest .as-close { background: #2e2656; color: #fff; }
+  #arcade-suggest button:disabled { opacity: .5; }
+</style>`;
 
 // Field by field: the larger number, either true flag. Keeps unlocks and records from any device.
 function mergeMax(a = {}, b = {}) {
@@ -73,6 +98,40 @@ function createArcade(game, onChange = () => {}) {
       if (above.error || all.error) return null;
       return { rank: above.count + 1, of: all.count, score: mine.score };
     },
+    // A suggestion (kind: 'idea' | 'bug' | 'other'). Anyone can send one, signed in or not. Returns { ok, note }: the note
+    // is what to tell the player. Offline it waits on this device and goes on a later visit, so it's never lost.
+    async suggest(kind, text) {
+      text = String(text ?? '').trim();
+      if (text.length < 3) return { ok: false, note: 'Write a few words first.' };
+      if (Date.now() - local.get('arcade-suggested', 0) < 60000) return { ok: false, note: 'One a minute, please. Try again shortly.' };
+      local.set('arcade-suggested', Date.now());
+      local.set('arcade-suggestions', [...local.get('arcade-suggestions', []), { game, kind, message: text.slice(0, 1000) }]);
+      return (await sendSuggestions()) ? { ok: true, note: 'Thanks! Every suggestion gets read.' } : { ok: true, note: "Thanks! It's saved and will send when you're back online." };
+    },
+    // The suggestion form, over the page: the flag icon on every game's menu opens it. One form for every game.
+    openSuggest() {
+      let d = document.getElementById('arcade-suggest');
+      if (!d) {
+        document.body.insertAdjacentHTML('beforeend', SUGGEST_FORM);
+        d = document.getElementById('arcade-suggest');
+        const f = d.querySelector('form'), note = d.querySelector('.as-note'), send = d.querySelector('.as-send');
+        // Typing and taps here are for the form, never the game underneath (its keys, steering or pause).
+        for (const t of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'click']) d.addEventListener(t, e => e.stopPropagation());
+        d.addEventListener('click', e => { if (e.target === d) d.close(); }); // a tap outside the box
+        f.addEventListener('submit', async e => {
+          if (e.submitter?.value !== 'send') return;
+          e.preventDefault();
+          send.disabled = true;
+          const r = await account.suggest(f.elements.kind.value, f.elements.text.value);
+          send.disabled = false;
+          note.textContent = r.note;
+          if (r.ok) { f.elements.text.value = ''; setTimeout(() => d.open && d.close(), 1800); }
+        });
+      }
+      d.querySelector('.as-about').textContent = `About ${document.title}. No sign-in needed.`;
+      d.querySelector('.as-note').textContent = '';
+      d.showModal();
+    },
     // Cloud save: merges this device's data with the saved copy, saves the result and returns it (or `data` as it
     // was, when signed out or offline). merge(local, cloud) decides what wins.
     async sync(data, merge = mergeMax) {
@@ -103,6 +162,18 @@ function createArcade(game, onChange = () => {}) {
     if (!error) mine.forEach(s => sent.add(s.id));
   }).catch(() => {}));
 
+  // Sends the suggestions waiting on this device in one request. Offline, or the database busy (its per-minute cap),
+  // they wait for later; refused for good (too long, say), they're dropped. True if they went.
+  async function sendSuggestions() {
+    const waiting = local.get('arcade-suggestions', []);
+    if (!sb || !waiting.length) return false;
+    let error;
+    try { ({ error } = await sb.from('feedback').insert(waiting)); } catch { error = { code: '' }; }
+    if (error && (!error.code || error.code === 'P0001')) return false;
+    local.set('arcade-suggestions', local.get('arcade-suggestions', []).slice(waiting.length));
+    return !error;
+  }
+
   async function setUser(user) {
     account.user = user;
     account.name = null;
@@ -120,11 +191,17 @@ function createArcade(game, onChange = () => {}) {
       const user = session?.user ?? null;
       if (user?.id !== account.user?.id) setTimeout(() => setUser(user));
     });
+    setTimeout(sendSuggestions, 3000); // any left waiting from an offline visit
     // Coming back from Google: once the sign-in code has been swapped for a session, tidy it out of the address bar.
     sb.auth.getSession().finally(() => {
       const q = new URLSearchParams(location.search);
       if (q.has('code') || q.has('error')) history.replaceState(null, '', location.pathname);
     });
+  }
+  // Every button marked data-arcade-suggest (the flag on each menu) gets the flag icon and opens the form.
+  if (typeof document !== 'undefined') for (const b of document.querySelectorAll('[data-arcade-suggest]')) {
+    if (!b.innerHTML.trim()) b.innerHTML = ARCADE_FLAG;
+    b.addEventListener('click', e => { e.stopPropagation(); account.openSuggest(); });
   }
   return account;
 }

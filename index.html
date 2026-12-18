@@ -228,6 +228,8 @@
   #boostBtn.ready { animation: glow 1.4s ease-in-out infinite; }
   #boostBtn:active { transform: scale(.94); }
   @keyframes glow { 50% { box-shadow: 0 4px 0 rgb(0 30 50 / .35), 0 0 0 7px rgb(255 209 102 / .45); } }
+  /* The flag: send a suggestion (the form is in arcade.js, shared by every game). */
+  #main { position: relative; } #main .flag { position: absolute; top: 8px; right: 8px; width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -254,6 +256,7 @@
 
 <div id="ui">
   <section class="screen" id="main">
+    <button class="flag" data-arcade-suggest aria-label="Send a suggestion"></button>
     <h1>GULP!</h1>
     <p>Eat smaller fish. Avoid bigger ones.</p>
     <p class="big" id="mainBest"></p>
