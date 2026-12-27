@@ -3,6 +3,7 @@
 import { Node, Vec3, makeCamera, canvas, hueShift } from './gfx.js';
 import { makeFish, makeIcons, makeWarn, bubbleImage, makeOyster, makePickup, makeShard, makePortal, makeBadge, makeAura, makeRing, setRim } from './art.js';
 import { makeZone, makeWreck, makeLair } from './scenery.js';
+import { createFx } from './fx.js';
 import { createPvp } from './pvp.js';
 
 const FOV = 45, DEG = Math.PI / 180, TAN = Math.tan(FOV / 2 * DEG);
@@ -21,7 +22,8 @@ const CLEAR_T = 1.3, WIDEN_T = 1.6, FADE_OUT_T = 0.35, FADE_IN_T = 0.5;
 const view2d = canvas(1, 1);
 view2d.id = 'view';
 document.body.prepend(view2d);
-const ctx = view2d.getContext('2d', { alpha: false });
+const ctx = view2d.getContext('2d');
+const pixi = createFx(view2d, () => { if (G.scenery) { placeCamera(); render(); } });
 const scene = new Node();
 const camera = makeCamera(2 * TAN);
 const cam = { x: 0, y: 0, dist: camDist(VIEW_H[2]) };
@@ -1260,7 +1262,8 @@ function update(dt) {
 }
 function render() {
   const w = view2d.width, h = view2d.height, v = { w, h, x: camera.position.x, y: camera.position.y, px: h / (2 * camera.dist * TAN) };
-  G.scenery.drawBack(ctx, v);
+  if (pixi.draw(view2d, G.scenery, v, G.zone.key)) ctx.clearRect(0, 0, w, h);
+  else G.scenery.drawBack(ctx, v);
   ctx.save();
   ctx.setTransform(v.px, 0, 0, -v.px, w / 2 - v.x * v.px, h / 2 + v.y * v.px);
   for (const node of [...scene.children].sort((a, b) => a.order - b.order)) node.paint(ctx);

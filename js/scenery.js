@@ -382,7 +382,7 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
     g.fillRect(0, 0, v.w, v.h);
     // Light rays from the surface.
     g.globalCompositeOperation = 'lighter';
-    for (const r of rays) {
+    for (const r of v.noRays ? [] : rays) {
       const x = sx(v, r.x, 0.45), w = r.w * v.px * 0.6;
       if (x < -v.h || x > v.w + v.h) continue;
       const lean = (0.22 + Math.sin(t * 0.25 + r.phase) * 0.08) * v.h;
