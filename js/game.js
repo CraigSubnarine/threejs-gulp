@@ -1,7 +1,8 @@
-// Gulp! game: the 3D scene, the camera, the player, the fish and the HUD. Loaded last, as a module. The rules
+// Gulp! game: the scene, the camera, the player, the fish and the HUD. Loaded last, as a module. The rules
 // (who eats whom, growth, score, spawns, skills, classes) live in rules.js; this file moves things and draws them.
-import * as THREE from 'three';
-import { makeFish, makeIcons, makeZone, waterAt, makeWarn, bubbleTexture, water, makeOyster, makePickup, makeWreck, makeShard, makePortal, makeLair, makeBadge, makeAura, makeRing, setRim } from './art.js';
+import { Node, Vec3, makeCamera, canvas, hueShift } from './gfx.js';
+import { makeFish, makeIcons, makeWarn, bubbleImage, makeOyster, makePickup, makeShard, makePortal, makeBadge, makeAura, makeRing, setRim } from './art.js';
+import { makeZone, makeWreck, makeLair } from './scenery.js';
 import { createPvp } from './pvp.js';
 
 const FOV = 45, DEG = Math.PI / 180, TAN = Math.tan(FOV / 2 * DEG);
@@ -14,89 +15,72 @@ const $ = id => document.getElementById(id);
 // Seconds for each part of the move between levels: the clear card, the camera widening, the fade out and in.
 const CLEAR_T = 1.3, WIDEN_T = 1.6, FADE_OUT_T = 0.35, FADE_IN_T = 0.5;
 
-// ---------- Renderer, scene, camera, lights ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.domElement.id = 'view';
-document.body.prepend(renderer.domElement);
-const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x4cbfdc, 1000, 5000);
-scene.background = new THREE.Color(0x4cbfdc); // follows the fog, so looking past the backdrop shows water, not black
-const camera = new THREE.PerspectiveCamera(FOV, 1, 50, 14000);
-// The camera looks at a point on the play plane from above and in front (CAMERA.tilt), swung round a little
-// (yaw) as you swim. dist sets how much of the plane it shows.
-const cam = { x: 0, y: 0, dist: camDist(VIEW_H[2]), yaw: 0 };
+// ---------- Canvas, scene, camera ----------
+// A flat side view: the camera looks at a point on the play plane, and dist sets how much of the plane it shows.
+// The scenery behind and in front slides at its own speed, which is what gives the sea its depth.
+const view2d = canvas(1, 1);
+view2d.id = 'view';
+document.body.prepend(view2d);
+const ctx = view2d.getContext('2d', { alpha: false });
+const scene = new Node();
+const camera = makeCamera(2 * TAN);
+const cam = { x: 0, y: 0, dist: camDist(VIEW_H[2]) };
 // Screen kick on hits: a quick, mostly up-and-down nudge that dies away in about 0.1 s. Off when the device asks for
 // less motion. shake is a share of the camera distance; freeze is the hit-stop left, in seconds.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let shake = 0, freeze = 0;
 const kick = power => { if (!calm.matches) shake = Math.max(shake, power); };
 function placeCamera() {
-  const pitch = CAMERA.tilt * DEG, flat = Math.cos(pitch) * cam.dist;
-  const x = cam.x + (Math.random() - 0.5) * shake * cam.dist * 0.6, y = cam.y + (Math.random() - 0.5) * shake * cam.dist * 2;
-  camera.position.set(x + Math.sin(cam.yaw) * flat, y + Math.sin(pitch) * cam.dist, Math.cos(cam.yaw) * flat);
-  camera.lookAt(x, y, 0);
-  camera.updateMatrixWorld();
+  camera.dist = cam.dist;
+  camera.position.set(cam.x + (Math.random() - 0.5) * shake * cam.dist * 0.6, cam.y + (Math.random() - 0.5) * shake * cam.dist * 2, cam.dist);
   view = viewRect();
 }
-// The part of the play plane on screen: where the four screen corners' rays hit z = 0. With a tilted camera it's a
-// trapezoid; this is its bounding box.
-const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+// The part of the play plane on screen.
 let view = { x0: -600, x1: 600, y0: -700, y1: 700, xb0: -600, xb1: 600 };
 function viewRect() {
-  const r = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, xb0: Infinity, xb1: -Infinity };
-  for (const [cx, cy] of CORNERS) {
-    ndc.set(cx, cy);
-    ray.setFromCamera(ndc, camera);
-    if (!ray.ray.intersectPlane(plane, hit)) continue;
-    r.x0 = Math.min(r.x0, hit.x); r.x1 = Math.max(r.x1, hit.x);
-    r.y0 = Math.min(r.y0, hit.y); r.y1 = Math.max(r.y1, hit.y);
-    if (cy < 0) { r.xb0 = Math.min(r.xb0, hit.x); r.xb1 = Math.max(r.xb1, hit.x); } // the bottom edge: the narrowest part of the view
-  }
-  return r;
+  const hh = camera.dist * TAN, hw = hh * camera.aspect, { x, y } = camera.position;
+  return { x0: x - hw, x1: x + hw, y0: y - hh, y1: y + hh, xb0: x - hw, xb1: x + hw };
 }
-const hemi = new THREE.HemisphereLight(0xffffff, 0x336688, 1.6);
-const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-sun.position.set(0.4, 1, 0.7);
-scene.add(hemi, sun);
 
-let viewW = 0, viewH = 0, viewLeft = 0;
+let viewW = 0, viewH = 0, viewLeft = 0, dpr = 1;
 function resize() {
   viewH = innerHeight;
   viewW = Math.min(innerWidth, Math.round(innerHeight * MAX_ASPECT));
   viewLeft = Math.round((innerWidth - viewW) / 2);
-  renderer.setSize(viewW, viewH);
-  renderer.domElement.style.left = `${viewLeft}px`;
+  dpr = Math.min(devicePixelRatio, 2);
+  view2d.width = Math.round(viewW * dpr);
+  view2d.height = Math.round(viewH * dpr);
+  view2d.style.width = `${viewW}px`;
+  view2d.style.height = `${viewH}px`;
+  view2d.style.left = `${viewLeft}px`;
   for (const id of ['hud', 'banner']) { $(id).style.left = $(id).style.right = `${viewLeft}px`; } // line up with the sea, not the window
   $('pauseBtn').style.right = `calc(${viewLeft}px + max(10px, env(safe-area-inset-right)))`;
   $('boostBtn').style.right = `calc(${viewLeft}px + max(18px, env(safe-area-inset-right)))`;
   camera.aspect = viewW / viewH;
-  camera.updateProjectionMatrix();
-  render();
+  if (G.scenery) { placeCamera(); render(); }
 }
 
 // ---------- Effects: bubble bursts when something gets eaten ----------
-const FX = 200, fxPos = new Float32Array(FX * 3).fill(1e6), fxVel = new Float32Array(FX * 3), fxLife = new Float32Array(FX);
-const fxGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(fxPos, 3));
-scene.add(new THREE.Points(fxGeo, new THREE.PointsMaterial({ map: bubbleTexture(), size: 22, transparent: true, depthWrite: false })));
+const FX = 200, fx = Array.from({ length: FX }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0 }));
 let fxNext = 0;
 function burst(x, y, n, spread = 120) {
   for (let k = 0; k < n; k++) {
-    const i = fxNext++ % FX, a = Math.random() * Math.PI * 2, s = spread * (0.4 + Math.random());
-    fxPos.set([x, y, 5], i * 3);
-    fxVel.set([Math.cos(a) * s, Math.sin(a) * s + 60, 0], i * 3);
-    fxLife[i] = 0.5 + Math.random() * 0.4;
+    const p = fx[fxNext++ % FX], a = Math.random() * Math.PI * 2, s = spread * (0.4 + Math.random());
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s + 60, life: 0.5 + Math.random() * 0.4 });
   }
 }
 function updateFx(dt) {
-  for (let i = 0; i < FX; i++) {
-    if (fxLife[i] <= 0) continue;
-    if ((fxLife[i] -= dt) <= 0) { fxPos[i * 3 + 1] = 1e6; continue; }
-    for (let a = 0; a < 3; a++) { fxVel[i * 3 + a] *= 1 - dt * 3; fxPos[i * 3 + a] += fxVel[i * 3 + a] * dt; }
-    fxPos[i * 3 + 1] += 40 * dt;
+  for (const p of fx) {
+    if (p.life <= 0) continue;
+    p.life -= dt;
+    p.vx *= 1 - dt * 3; p.vy *= 1 - dt * 3;
+    p.x += p.vx * dt; p.y += (p.vy + 40) * dt;
   }
-  fxGeo.attributes.position.needsUpdate = true;
 }
+scene.add(new Node(g => {
+  const img = bubbleImage();
+  for (const p of fx) if (p.life > 0) { g.globalAlpha = Math.min(1, p.life * 3); g.drawImage(img, p.x - 13, p.y - 13, 26, 26); }
+}, 40));
 
 // ---------- HUD ----------
 const classSpec = c => ({ key: `class-${c.key}`, ...c.spec });
@@ -112,7 +96,7 @@ function banner(title, sub = '', ms = 1800) {
   bannerTimer = ms / 1000;
 }
 // A "+30" that floats up from where a fish was eaten (world position -> page position).
-const tmp = new THREE.Vector3();
+const tmp = new Vec3();
 function popup(text, x, y, kind = '') {
   tmp.set(x, y, 0).project(camera);
   const el = document.createElement('div');
@@ -227,7 +211,7 @@ function startLevel() {
   let spot = info.spot;
   const lap = Math.floor(G.world / ZONES.length);
   if (lap > 0) { // the worlds have come round again: the same zone, its water tinted round the colour wheel
-    const w = spot.water ?? info.zone.water, hue = c => new THREE.Color(c).offsetHSL(SHARDS.worldHue * lap, 0, 0).getHex();
+    const w = spot.water ?? info.zone.water, hue = c => hueShift(c, SHARDS.worldHue * lap);
     spot = { ...spot, water: { top: hue(w.top), bottom: hue(w.bottom) } };
   }
   Object.assign(G, { zone: info.zone, index: info.index, spot, water: spot.water ?? info.zone.water });
@@ -258,9 +242,6 @@ function startLevel() {
     G.scenery.group.add(sh.root);
     G.shard = { x: wreckX + wreck.shard.x, y: wreck.shard.y, ...sh };
   }
-  hemi.color.set(G.zone.sky);
-  hemi.groundColor.set(G.zone.ground);
-  sun.intensity = G.zone.sun;
   G.levelFish = levelFish(G.zone, G.index); // this level's window of the size ladder, each with its tier here
   buildChain();
   clearFish();
@@ -274,7 +255,7 @@ function startLevel() {
   G.pickT = PICKUPS.every * 0.5;
   if (G.mode === 'play') {
     Object.assign(P, { x: 0, y: 0, vx: 0, vy: 0, tier: 1, safe: PLAYER.safe, stun: 0, shields: G.stats.shields, gulps: G.stats.gulps, power: null });
-    Object.assign(cam, { x: 0, y: 0, yaw: 0 });
+    Object.assign(cam, { x: 0, y: 0 });
   }
   placeCamera();
   if (!G.pvp || G.pvp.isHost) for (let i = 0; i < 8; i++) spawn(true); // online, only the host runs the sea
@@ -329,18 +310,15 @@ function spawn(inside = false, around = null) {
 
 // ---------- Moving things ----------
 // Where the player wants to go, as a stick: x right, y up, length 0..1.
-const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), ndc = new THREE.Vector2(), hit = new THREE.Vector3();
 function stick() {
   const k = input.keys, kx = (k.has('arrowright') || k.has('d')) - (k.has('arrowleft') || k.has('a')), ky = (k.has('arrowup') || k.has('w')) - (k.has('arrowdown') || k.has('s'));
   if (kx || ky) { const m = Math.hypot(kx, ky); return { x: kx / m, y: ky / m }; }
   if (input.stick) return input.stick;
   if (input.mouse) {
-    ndc.set((input.mouse.x - viewLeft) / viewW * 2 - 1, -input.mouse.y / viewH * 2 + 1);
-    ray.setFromCamera(ndc, camera);
-    if (ray.ray.intersectPlane(plane, hit)) {
-      const dx = hit.x - P.x, dy = hit.y - P.y, m = Math.hypot(dx, dy);
-      if (m > 10) { const s = Math.min(1, m / (P.len * 1.6)); return { x: dx / m * s, y: dy / m * s }; }
-    }
+    const mx = (view.x0 + view.x1) / 2 + ((input.mouse.x - viewLeft) / viewW - 0.5) * (view.x1 - view.x0);
+    const my = (view.y0 + view.y1) / 2 - (input.mouse.y / viewH - 0.5) * (view.y1 - view.y0);
+    const dx = mx - P.x, dy = my - P.y, m = Math.hypot(dx, dy);
+    if (m > 10) { const s = Math.min(1, m / (P.len * 1.6)); return { x: dx / m * s, y: dy / m * s }; }
   }
   return { x: 0, y: 0 };
 }
@@ -360,6 +338,8 @@ function pose(e, dt) {
   e.phase += dt * (5 + speed / 35);
   const swing = 0.6 + Math.min(1, speed / 300) * 0.4;
   o.tail.rotation.y = Math.sin(e.phase) * 0.55 * swing;
+  o.swim = e.phase;
+  o.swing = swing;
   o.pitch.rotation.y = -Math.sin(e.phase - 0.6) * 0.13 * swing;
 }
 
@@ -425,7 +405,7 @@ function updatePlayer(dt) {
   setRim(P.obj, 0xffffff, P.alive ? 0.045 : 0);
   if (!P.obj.you) {
     P.obj.root.add(P.obj.you = makeBadge('▼', '#1f6fff', 0.45));
-    P.obj.you.position.y = 0.8;
+    P.obj.you.position.y = 0.62;
   }
   P.obj.you.visible = P.alive && P.safe > 0 && P.safe < 50;
 }
@@ -546,7 +526,8 @@ function driftJelly(f, dt, sp) {
   pushOut(f, f.len * SHAPE_R.jelly, G.circles);
   const o = f.obj;
   o.root.position.set(f.x, f.y, 0);
-  o.pitch.scale.set(1 + beat * 0.12, 1 - beat * 0.15, 1 + beat * 0.12);
+  o.swim = G.t * 2.6 + f.wob;
+  o.pitch.scale.set(1 + beat * 0.12, 1 - beat * 0.15);
   o.tail.rotation.z = Math.sin(G.t * 1.5 + f.wob) * 0.25 - f.vx / 600;
   o.tail.rotation.x = Math.cos(G.t * 1.2 + f.wob) * 0.2;
   o.root.scale.setScalar(f.len * f.sk);
@@ -689,7 +670,7 @@ function placeOysters() {
     let x = 0;
     for (let k = 0; k < 30; k++) { // somewhere clear of rocks, not right where you start
       x = (rand() * 2 - 1) * (WORLD.x - 600);
-      if (Math.abs(x) > 700 && G.circles.every(c => Math.abs(c.x - x) > c.r + size || c.y > y + c.r + size)) break;
+      if (Math.abs(x) > 700 && G.oysters.every(o => Math.abs(o.x - x) > size * 3) && G.circles.every(c => Math.abs(c.x - x) > c.r + size || c.y > y + c.r + size)) break;
     }
     const obj = makeOyster();
     obj.root.position.set(x, y, 0);
@@ -1145,6 +1126,7 @@ function worldEnd() {
   const n = G.shards.size;
   if (n < LEVELS_PER_ZONE) return levelCleared('ZONE CLEAR!', ` · the portal is dark: ${n}/${LEVELS_PER_ZONE} shards`);
   G.phase = 'portal';
+  removePortal();
   const side = P.x > 0 ? -1 : 1, x = clamp(P.x + side * Math.min(520, (view.x1 - view.x0) * 0.3), -WORLD.x + 300, WORLD.x - 300);
   let y = clamp(P.y + 120, -WORLD.y + 400, WORLD.y - 400);
   // Lift it into open water, so your fish can reach its middle from any side. Rocks stand on the sea floor.
@@ -1229,7 +1211,7 @@ function update(dt) {
   G.t += dt;
   const play = G.mode === 'play';
   if (play) updatePlayer(dt);
-  else Object.assign(cam, { x: Math.sin(G.t * 0.06) * 900, y: -380 + Math.sin(G.t * 0.11) * 120, dist: camDist(VIEW_H[2]), yaw: Math.sin(G.t * 0.09) * CAMERA.sway * DEG });
+  else Object.assign(cam, { x: Math.sin(G.t * 0.06) * 900, y: -380 + Math.sin(G.t * 0.11) * 120, dist: camDist(VIEW_H[2]) });
   if (!G.pvp || G.pvp.isHost) for (const f of [...G.fish]) updateFish(f, dt); // online guests get the sea from the host
   G.pvp?.update(dt);
   if (G.apex) updateApex(dt);
@@ -1250,8 +1232,7 @@ function update(dt) {
     const hw = (view.x1 - view.x0) / 2, below = cam.y - view.y0, above = view.y1 - cam.y, lim = widen ? Infinity : 1;
     cam.x += (clampMid(C.x + C.vx * CAMERA.lead, -WORLD.x * lim - 100 + hw, WORLD.x * lim + 100 - hw) - cam.x) * k;
     cam.y += (clampMid(C.y + C.vy * CAMERA.lead, -WORLD.y * lim - 160 + below, WORLD.y * lim + (view.y1 - view.y0) * 0.2 - above) - cam.y) * k; // room above the surface for the HUD, so you're never under it
-    cam.yaw += (-C.vx / PLAYER.speed * CAMERA.sway * DEG - cam.yaw) * Math.min(1, dt * 1.5);
-  }
+      }
   placeCamera();
   // Fish leave when they're far off screen; new ones arrive while the sea is below its population.
   if (G.pvp) G.pvp.tendSea(dt); // online: the host keeps fish around every player
@@ -1272,18 +1253,20 @@ function update(dt) {
   }
   $('fade').style.opacity = G.phase === 'fadeout' ? 1 - G.phaseT / FADE_OUT_T : G.phase === 'fadein' ? G.phaseT / FADE_IN_T : 0;
   if (bannerTimer > 0 && (bannerTimer -= dt) <= 0) $('banner').hidden = true;
-  // Water colour and fog follow the camera: lighter near the surface, darker near the floor.
-  waterAt(G.water, cam.y, scene.fog.color);
-  scene.background.copy(scene.fog.color);
-  scene.fog.near = cam.dist * 1.15; // the bottom of a tilted view is further away than the middle
-  scene.fog.far = cam.dist + 3600;
-  water.uTime.value = G.t;
-  G.scenery.update(dt, camera);
+  G.scenery.update(dt);
   updateFx(dt);
   updateRings(dt);
   if (play) updateHud();
 }
-function render() { renderer.render(scene, camera); }
+function render() {
+  const w = view2d.width, h = view2d.height, v = { w, h, x: camera.position.x, y: camera.position.y, px: h / (2 * camera.dist * TAN) };
+  G.scenery.drawBack(ctx, v);
+  ctx.save();
+  ctx.setTransform(v.px, 0, 0, -v.px, w / 2 - v.x * v.px, h / 2 + v.y * v.px);
+  for (const node of [...scene.children].sort((a, b) => a.order - b.order)) node.paint(ctx);
+  ctx.restore();
+  G.scenery.drawFront(ctx, v);
+}
 
 // ---------- Online matches (js/pvp.js) ----------
 // Starts a match level: one level of the chosen sea, sizes 1-5, no shards, no skill tree.
@@ -1301,7 +1284,7 @@ function startPvpLevel(m) {
   placeCamera();
   updateHud();
 }
-const pvp = createPvp({ THREE, G, P, scene, cam, camera, icons, makeFish, classSpec, spawnFish, removeFish, speciesAt, spawn, rectAround, spawnPickup, removePickup,
+const pvp = createPvp({ Node, Vec3, G, P, scene, cam, camera, icons, makeFish, classSpec, spawnFish, removeFish, speciesAt, spawn, rectAround, spawnPickup, removePickup,
   takePickup, takePearl, pickupWorld, smash, kick, burst, popup, banner, ring, indicate, pose, startPvpLevel, makeBadge, view: () => view, screen: () => ({ w: viewW, h: viewH, left: viewLeft }),
   toMenu: () => toMenu() });
 
@@ -1346,10 +1329,12 @@ addEventListener('resize', resize);
 resize();
 toMenu();
 gameReady();
-renderer.setAnimationLoop(now => {
+const loop = now => {
+  requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (game.manual || (!['menu', 'playing', 'over', 'online', 'lobby'].includes(app.state) && !G.pvp)) return; // paused or on the skill tree: the last frame stays up (online the match never pauses)
   update(dt);
   render();
-});
+};
+requestAnimationFrame(loop);

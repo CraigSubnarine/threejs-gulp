@@ -1,888 +1,728 @@
-// Gulp! art: every fish and every bit of scenery is built in code from simple 3D shapes (no model files).
-// Fish are built by species key, so a real model could replace one later.
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+// Gulp! art: every fish and item is drawn in code (no image files). Fish are painted once per species into a
+// sprite, then swum by bending the sprite in thin slices. Fish are built by species key, so a painted picture
+// could replace one later.
+import { Node, canvas, css, mix, lighten, darken } from './gfx.js';
 
-// Body proportions at length 1: height, thickness, and how much the head swells (groupers).
+// Body length is 1; h is the body's height. nose: how pointed the head is. tail: its shape.
 const SHAPES = {
-  oval: { h: 0.42, w: 0.26 },
-  disc: { h: 0.78, w: 0.16 },
-  fat: { h: 0.5, w: 0.36, head: 0.25 },
-  long: { h: 0.16, w: 0.13 },
-  round: { h: 0.72, w: 0.66 },
-  torpedo: { h: 0.24, w: 0.19 }, // sharks and apexes like the Barracuda: long but with some bulk
-  eel: { h: 0.11, w: 0.09 },     // morays, sawfish, oarfish
-  orca: { h: 0.34, w: 0.3 },     // round and solid
+  oval: { h: 0.46, nose: 0.5, tail: 'fork' },
+  disc: { h: 0.72, nose: 0.35, tail: 'fan' },
+  fat: { h: 0.56, nose: 0.15, tail: 'fan' },
+  long: { h: 0.22, nose: 0.75, tail: 'fork' },
+  round: { h: 0.68, nose: 0.1, tail: 'fan' },
+  torpedo: { h: 0.29, nose: 0.85, tail: 'shark' },
+  eel: { h: 0.14, nose: 0.6, tail: 'point' },
+  orca: { h: 0.4, nose: 0.3, tail: 'fork' },
 };
-// ---------- Caustics: the rippling sunlight patterns that play over everything underwater ----------
-// Added to three.js's standard material with onBeforeCompile: the fragment shader gets a cheap animated pattern from
-// the world position, added on top of the lit colour (before fog, so far things fade). uCaustic dims it per zone.
-export const water = { uTime: { value: 0 }, uCaustic: { value: 1 } };
-const CAUSTIC_GLSL = `
-uniform float uTime;
-uniform float uCaustic;
-varying vec3 vWPos;
-float caustic(vec3 w) {
-  vec2 p = vec2(w.x, w.z + w.y * 0.6) * 0.004, q = p;
-  float t = uTime * 0.5, c = 0.0;
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    q = p + 0.6 * vec2(sin(q.y * 1.7 + t + fi), cos(q.x * 1.3 - t * 0.8 + fi * 1.7));
-    c += 1.0 / (1.0 + 10.0 * abs(sin((q.x + q.y) * 3.1416)));
-  }
-  return pow(c / 3.0, 1.5) * clamp((w.y + ${WORLD.y.toFixed(1)}) / ${(2 * WORLD.y).toFixed(1)} + 0.25, 0.25, 1.0);
-}
-`;
-function caustics(mat, strength) {
-  mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = water.uTime;
-    sh.uniforms.uCaustic = water.uCaustic;
-    sh.vertexShader = `varying vec3 vWPos;\n${sh.vertexShader}`.replace('#include <fog_vertex>', '#include <fog_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = CAUSTIC_GLSL + sh.fragmentShader.replace('#include <fog_fragment>',
-      `gl_FragColor.rgb += vec3(0.8, 0.97, 1.0) * caustic(vWPos) * ${strength.toFixed(2)} * uCaustic;\n#include <fog_fragment>`);
-  };
-  mat.customProgramCacheKey = () => `caustic${strength}`;
-  return mat;
-}
+const SHARKS = new Set(['reefshark', 'tiger', 'whaleshark', 'bullshark', 'hornshark', 'soupfin', 'sevengill', 'thresher', 'basking', 'apex-leopard', 'class-shark']);
+const BOX = 1.7; // a sprite's width and height in body lengths (room for bills, saws and long fins)
+const OUTLINE = 0x0a1c2c;
 
-const smooth = (a, b, t) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
-const flatFin = (pts, depth = 0.025) => {
-  const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-  return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
+const path = (g, pts) => { // M x y, then quadratic [cx, cy, x, y] segments, closed
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (const p of pts.slice(1)) p.length === 4 ? g.quadraticCurveTo(...p) : g.lineTo(...p);
+  g.closePath();
 };
+const ink = (g, fill, line = 0.016, stroke = css(OUTLINE, 0.85)) => {
+  g.fillStyle = fill;
+  g.fill();
+  g.lineWidth = line;
+  g.strokeStyle = stroke;
+  g.lineJoin = 'round';
+  g.stroke();
+};
+const disc = (g, x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
 
-// A body: a sphere stretched along x (poles at nose and tail), coloured belly to back, with stripes.
-function bodyGeometry(spec) {
-  const sh = SHAPES[spec.shape];
-  const g = new THREE.SphereGeometry(1, 14, 18).rotateZ(Math.PI / 2);
-  const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
-  const body = new THREE.Color(spec.body), belly = new THREE.Color(spec.belly), stripe = new THREE.Color(spec.stripe ?? spec.body), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const ux = pos.getX(i), uy = pos.getY(i), uz = pos.getZ(i);
-    const x = ux * 0.5, k = sh.head && x > 0 ? 1 + sh.head * x / 0.5 : 1;
-    pos.setXYZ(i, x, uy * sh.h / 2 * k, uz * sh.w / 2 * k);
-    const t = (uy + 1) / 2; // 0 belly .. 1 back
-    c.copy(belly).lerp(body, smooth(0.3, 0.62, t));
-    if (spec.stripes?.some(s => Math.abs(x - s) < 0.06) && t > 0.18) c.copy(stripe);
-    c.toArray(col, i * 3);
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  return g;
+// The body outline, nose at +0.5, tail root at -0.34 (canvas axes: y down).
+function bodyPath(g, sh) {
+  const h = sh.h / 2, n = sh.nose;
+  g.beginPath();
+  g.moveTo(0.5, 0.02);
+  g.bezierCurveTo(0.5 - 0.06 * n, -h * (1.05 - 0.75 * n), 0.34, -h, 0.08, -h);
+  g.bezierCurveTo(-0.14, -h, -0.24, -h * 0.34, -0.36, -h * 0.2);
+  g.quadraticCurveTo(-0.39, 0, -0.36, h * 0.2);
+  g.bezierCurveTo(-0.24, h * 0.34, -0.12, h * 0.96, 0.1, h * 0.96);
+  g.bezierCurveTo(0.34, h * 0.96, 0.5 - 0.05 * n, h * (0.95 - 0.55 * n), 0.5, 0.02);
+  g.closePath();
 }
 
-// Puffer spikes: little cones all over the body, merged into one mesh that grows when it puffs up.
-function spikeGeometry(sh) {
-  const list = [], n = 22, up = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < n; i++) {
-    const yy = 1 - (i + 0.5) / n * 2, rr = Math.sqrt(1 - yy * yy), a = i * 2.39996;
-    const d = new THREE.Vector3(Math.cos(a) * rr * 0.5, yy * sh.h / 2, Math.sin(a) * rr * sh.w / 2);
-    const cone = new THREE.ConeGeometry(0.035, 0.16, 4).translate(0, 0.08, 0);
-    cone.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.clone().normalize())).translate(d.x * 0.92, d.y * 0.92, d.z * 0.92);
-    list.push(cone);
+// A fin with a few soft rays, from its base point out to the edge.
+function fin(g, pts, color, base = null) {
+  path(g, pts);
+  ink(g, css(color), 0.012);
+  if (!base) return;
+  g.save();
+  path(g, pts);
+  g.clip();
+  g.strokeStyle = css(darken(color, 0.35), 0.45);
+  g.lineWidth = 0.008;
+  const tip = pts.slice(1).map(p => p.slice(-2));
+  for (const [x, y] of tip) for (const k of [0.35, 0.65, 0.9]) {
+    g.beginPath();
+    g.moveTo(base[0], base[1]);
+    g.lineTo(x * k + (1 - k) * (pts[0][0]), y * k + (1 - k) * (pts[0][1]) + (k - 0.5) * 0.06);
+    g.stroke();
   }
-  return mergeGeometries(list);
+  g.restore();
 }
 
-// Teeth for predators: two rows of small white cones along the jaw line near the nose, on both sides.
-function teethGeometry(sh) {
-  const list = [];
-  for (let i = 0; i < 6; i++) {
-    const x = 0.27 + i * 0.036, k = Math.sqrt(Math.max(0.05, 1 - (x / 0.5) ** 2)); // the body narrows towards the nose
-    for (const side of [1, -1]) {
-      list.push(new THREE.ConeGeometry(0.012, 0.05, 4).rotateX(Math.PI).translate(x, -sh.h * 0.04 * k, side * sh.w / 2 * k * 0.92)); // top row, pointing down
-      list.push(new THREE.ConeGeometry(0.01, 0.04, 4).translate(x + 0.018, -sh.h * 0.22 * k, side * sh.w / 2 * k * 0.9));             // bottom row, pointing up
+function tailFin(g, spec, sh, color) {
+  const h = sh.h, x = -0.33;
+  const t = Math.max(0.16, Math.min(h, 0.5) * 0.72);
+  if (spec.key === 'sunfish') return fin(g, [[-0.3, -0.24], [-0.47, -0.2, -0.45, -0.06], [-0.52, 0, -0.45, 0.07], [-0.48, 0.2, -0.3, 0.24]], color, [-0.2, 0]);
+  if (spec.key === 'oarfish' || spec.key === 'sawfish') return fin(g, [[x, -0.03], [-0.5, -0.14, -0.58, -0.13], [-0.45, 0, -0.56, 0.1], [-0.46, 0.08, x, 0.03]], color, [x, 0]);
+  if (sh.tail === 'shark') {
+    const long = spec.key === 'thresher' ? 1.9 : 1;
+    return fin(g, [[x, -0.04], [-0.44, -0.1 * long, -0.5 - 0.1 * long, -0.25 * long], [-0.47, -0.05, -0.45, 0], [-0.48, 0.06, -0.55, 0.15], [-0.43, 0.1, x, 0.04]], color);
+  }
+  if (sh.tail === 'fork') return fin(g, [[x, -0.035], [-0.46, -t * 0.55, -0.6, -t * 0.82], [-0.46, -t * 0.2, -0.46, 0], [-0.46, t * 0.2, -0.6, t * 0.82], [-0.46, t * 0.55, x, 0.035]], color, [x + 0.02, 0]);
+  if (sh.tail === 'point') return fin(g, [[x, -h * 0.3], [-0.5, -h * 0.5, -0.6, 0], [-0.5, h * 0.5, x, h * 0.3]], color);
+  return fin(g, [[x, -0.05], [-0.45, -t * 0.7, -0.55, -t * 0.66], [-0.62, 0, -0.55, t * 0.66], [-0.45, t * 0.7, x, 0.05]], color, [x + 0.02, 0]);
+}
+
+function dorsalFins(g, spec, sh, color) {
+  const h = sh.h / 2, tall = spec.dorsal ?? 1;
+  if (spec.key === 'sunfish') { // two long blades, top and bottom
+    fin(g, [[-0.02, -h * 0.9], [-0.1, -0.62, -0.24, -0.66], [-0.2, -0.45, -0.24, -h * 0.55]], color, [-0.1, -h]);
+    fin(g, [[-0.02, h * 0.9], [-0.1, 0.62, -0.24, 0.66], [-0.2, 0.45, -0.24, h * 0.55]], color, [-0.1, h]);
+  } else if (spec.key === 'angel' || spec.key === 'butterfly') { // long flowing fins
+    const k = spec.key === 'angel' ? 1 : 0.72;
+    fin(g, [[0.16, -h * 0.9], [0, -h - 0.2 * k, -0.42 * k - 0.04, -h - 0.24 * k], [-0.22, -h - 0.02, -0.26, -h * 0.4]], color, [0, -h * 0.6]);
+    fin(g, [[0.08, h * 0.85], [-0.06, h + 0.16 * k, -0.4 * k - 0.04, h + 0.2 * k], [-0.22, h, -0.25, h * 0.35]], color, [0, h * 0.6]);
+  } else if (SHARKS.has(spec.key) || spec.shape === 'torpedo' && !spec.bill) {
+    const t = 0.1 * Math.min(tall, 1.7) + 0.05;
+    fin(g, [[0.12, -h * 0.9], [0.02, -h - t, -0.12, -h - t - 0.02], [-0.06, -h - t * 0.3, -0.12, -h * 0.75]], color);
+    fin(g, [[-0.2, -h * 0.55], [-0.24, -h - 0.02, -0.3, -h - 0.02], [-0.28, -h * 0.6, -0.3, -h * 0.35]], color);
+    fin(g, [[-0.19, h * 0.55], [-0.22, h + 0.05, -0.3, h + 0.07], [-0.26, h * 0.5, -0.29, h * 0.32]], color);
+  } else if (spec.shape === 'orca') {
+    fin(g, [[0.12, -h * 0.9], [0.02, -h - 0.28, -0.14, -h - 0.3], [-0.06, -h - 0.1, -0.08, -h * 0.85]], color);
+  } else if (spec.bill) { // the swordfish's tall crescent
+    fin(g, [[0.2, -h * 0.9], [0.12, -h - 0.24, -0.02, -h - 0.26], [0.02, -h - 0.04, -0.14, -h * 0.75]], color, [0.1, -h * 0.5]);
+  } else if (spec.shape === 'long' || spec.shape === 'eel') {
+    fin(g, [[0.22, -h * 0.85], [-0.02, -h - 0.09, -0.34, -h * 0.55], [-0.3, -h * 0.2, -0.3, -h * 0.2]], color, [0, 0]);
+  } else if (spec.shape === 'round') {
+    fin(g, [[-0.16, -h * 0.85], [-0.24, -h - 0.1, -0.34, -h - 0.06], [-0.28, -h * 0.7, -0.3, -h * 0.4]], color, [-0.1, -h * 0.5]);
+  } else {
+    const t = (spec.shape === 'disc' ? 0.17 : 0.13) * tall;
+    fin(g, [[0.18, -h * 0.9], [0.06, -h - t, -0.14, -h - t * 0.9], [-0.2, -h - 0.02, -0.26, -h * 0.4]], color, [0, -h * 0.5]);
+    fin(g, [[-0.02, h * 0.85], [-0.14, h + t * 0.75, -0.26, h + t * 0.6], [-0.22, h * 0.6, -0.26, h * 0.3]], color, [-0.08, h * 0.5]);
+  }
+}
+
+// Paints a whole fish facing right into g (body length 1, centred on 0, 0).
+function paintFish(g, spec, variant) {
+  const sh = SHAPES[spec.shape], h = sh.h / 2, golden = variant === 'golden';
+  let body = golden ? 0xf5b81f : spec.body, belly = golden ? 0xfff0a8 : spec.belly, finC = golden ? 0xffd34d : spec.fin;
+  if (variant === 'giant') { body = darken(body, 0.28); belly = darken(belly, 0.18); finC = darken(finC, 0.28); }
+  if (variant === 'spiny') finC = 0x9a3ad8;
+  const stripe = golden ? null : spec.stripe;
+
+  if (variant === 'spiny' || spec.behavior === 'puff') { if (variant === 'spiny') spikes(g, sh, 0.085, finC); }
+  tailFin(g, spec, sh, finC);
+  dorsalFins(g, spec, sh, finC);
+  if (spec.key === 'batray') { // wings, drawn as one swept diamond
+    fin(g, [[0.3, -0.04], [0.04, -0.2, -0.22, -0.52], [-0.2, -0.2, -0.34, 0], [-0.2, 0.2, -0.22, 0.52], [0.04, 0.2, 0.3, 0.04]], body, [0.1, 0]);
+  }
+  if (spec.bill) fin(g, [[0.44, -0.035], [0.82, 0, 0.82, 0], [0.44, 0.035, 0.44, 0.035]], finC);
+  if (spec.key === 'sawfish') {
+    g.fillStyle = css(darken(finC, 0.2));
+    for (let i = 0; i < 9; i++) for (const s of [-1, 1]) {
+      const x = 0.47 + i * 0.033;
+      path(g, [[x, s * 0.018], [x + 0.012, s * 0.065], [x + 0.022, s * 0.018]]);
+      g.fill();
+    }
+    fin(g, [[0.44, -0.03], [0.8, -0.02], [0.82, 0, 0.8, 0.02], [0.44, 0.03]], body);
+  }
+
+  // Body: dark along the back, light belly.
+  const grad = g.createLinearGradient(0, -h, 0, h);
+  grad.addColorStop(0, css(darken(body, 0.22)));
+  grad.addColorStop(0.28, css(body));
+  grad.addColorStop(0.55, css(mix(body, belly, 0.35)));
+  grad.addColorStop(0.8, css(belly));
+  grad.addColorStop(1, css(mix(belly, body, 0.25)));
+  bodyPath(g, sh);
+  g.fillStyle = grad;
+  g.fill();
+
+  g.save();
+  bodyPath(g, sh);
+  g.clip();
+  if (stripe !== null && stripe !== undefined) markings(g, spec, sh, stripe);
+  if (spec.shape === 'orca') { // the white eye patch, saddle and belly
+    g.fillStyle = css(belly);
+    g.beginPath(); g.ellipse(0.24, -h * 0.34, 0.09, 0.038, -0.25, 0, Math.PI * 2); g.fill();
+    path(g, [[0.5, 0.05], [0.2, h * 0.2, -0.02, h * 0.38], [-0.12, h * 0.05, -0.28, h * 0.02], [-0.12, h * 0.5, -0.16, h], [0.5, h]]);
+    g.fill();
+  }
+  if (spec.key === 'whaleshark' || spec.key === 'sevengill') for (let i = 0; i < 46; i++) {
+    disc(g, -0.34 + (i * 0.137) % 0.74, -h * 0.85 + ((i * 0.071) % 1) * h * 1.1, 0.011, css(spec.key === 'whaleshark' ? 0xdcecf6 : 0x2c3026, 0.85));
+  }
+  if (!golden && sh.h > 0.3 && !SHARKS.has(spec.key) && spec.shape !== 'orca') { // a hint of scales
+    g.strokeStyle = css(darken(body, 0.45), 0.2);
+    g.lineWidth = 0.008;
+    for (let row = -3; row <= 2; row++) for (let col = 0; col < 7; col++) {
+      g.beginPath();
+      g.arc(-0.26 + col * 0.075 + (row & 1) * 0.037, row * sh.h * 0.13, 0.038, -1, 1);
+      g.stroke();
     }
   }
-  return mergeGeometries(list);
-}
-const teethMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, flatShading: true });
+  // Light from the surface along the back, shade underneath.
+  g.strokeStyle = css(0xffffff, golden ? 0.75 : 0.42);
+  g.lineWidth = sh.h * 0.09;
+  g.beginPath();
+  g.moveTo(0.4, -h * 0.55);
+  g.quadraticCurveTo(0.08, -h * 0.98, -0.24, -h * 0.34);
+  g.stroke();
+  if (golden) for (let i = 0; i < 4; i++) { g.fillStyle = css(0xffffff, 0.28); path(g, [[-0.3 + i * 0.2, -h], [-0.24 + i * 0.2, -h], [-0.36 + i * 0.2, h], [-0.42 + i * 0.2, h]]); g.fill(); }
+  g.restore();
 
-// Geometry is built once per species and shared by every fish of it; materials once per species + variant.
-const cache = new Map(), matCache = new Map();
-function partsFor(spec) {
-  if (cache.has(spec.key)) return cache.get(spec.key);
-  const sh = SHAPES[spec.shape], eye = spec.eye ?? 1;
-  const tailH = Math.min(sh.h, 0.5) * 0.75;
-  const p = {
-    sh,
-    body: bodyGeometry(spec),
-    tail: flatFin([[0.02, 0], [-0.3, tailH], [-0.22, 0], [-0.3, -tailH]], 0.03),
-    dorsal: flatFin([[0.14, 0], [-0.16, 0], [-0.12, 0.17]]),
-    side: flatFin([[0, 0], [-0.16, 0.05], [-0.13, -0.05]]),
-    eye: new THREE.SphereGeometry(0.075 * eye, 10, 8),
-    pupil: new THREE.SphereGeometry(0.042 * eye, 8, 6),
-    spikes: null, // built when a puffer or a spiny fish needs them
-    teeth: spec.teeth ? teethGeometry(sh) : null,
-    bill: spec.bill ? new THREE.ConeGeometry(0.028, 0.5, 6).rotateZ(-Math.PI / 2).translate(0.72, -0.01, 0) : null, // a swordfish's sword
-    patch: spec.patch ? new THREE.SphereGeometry(1, 10, 6) : null, // an orca's white eye patch
-  };
-  cache.set(spec.key, p);
-  return p;
+  bodyPath(g, sh);
+  g.lineWidth = 0.018;
+  g.strokeStyle = css(OUTLINE, 0.9);
+  g.lineJoin = 'round';
+  g.stroke();
+
+  face(g, spec, sh, body, belly);
+  // Side fin.
+  if (spec.key !== 'batray' && spec.shape !== 'eel') {
+    const big = SHARKS.has(spec.key) || spec.shape === 'orca';
+    if (big) fin(g, [[0.16, h * 0.35], [0.04, h + 0.1, -0.1, h + 0.14], [0.02, h * 0.6, 0.01, h * 0.3]], spec.shape === 'orca' ? body : finC);
+    else fin(g, [[0.13, h * 0.12], [0.0, h * 0.62, -0.09, h * 0.5], [-0.04, h * 0.1, 0.05, h * 0.02]], lighten(finC, 0.12), [0.14, h * 0.1]);
+  }
+  if (spec.key === 'oarfish') for (let i = 0; i < 5; i++) fin(g, [[0.36 - i * 0.035, -h * 0.8], [0.34 - i * 0.05, -0.2 - (i % 2) * 0.05, 0.27 - i * 0.05, -0.23 - (i % 2) * 0.04], [0.33 - i * 0.035, -h * 0.6]], finC);
 }
-// Rare variants look different: golden is shiny metal, giant is darker, speedy glows blue, spiny has purple fins
-// (and spikes, added in makeFish).
-function matsFor(spec, variant) {
+
+function markings(g, spec, sh, stripe) {
+  const h = sh.h / 2;
+  if (spec.key === 'whaleshark') return;
+  g.fillStyle = css(stripe, 0.92);
+  if (spec.key === 'apex-leopard' || spec.key === 'tiger') {
+    for (const x of spec.stripes) { // saddle blotches with spots under them
+      g.beginPath(); g.ellipse(x, -h * 0.72, 0.033, h * 0.55, spec.key === 'tiger' ? 0.25 : 0, 0, Math.PI * 2); g.fill();
+      if (spec.key === 'apex-leopard') disc(g, x + 0.04, h * 0.1, 0.022, css(stripe, 0.85));
+    }
+    return;
+  }
+  for (const x of spec.stripes ?? []) {
+    const w = spec.shape === 'disc' ? 0.075 : 0.055;
+    path(g, [[x + w / 2, -h - 0.02], [x + w / 2 + 0.035, 0, x + w / 2 - 0.02, h * 0.75], [x - w / 2 - 0.02, h * 0.75], [x - w / 2 + 0.035, 0, x - w / 2, -h - 0.02]]);
+    g.fill();
+  }
+}
+
+function face(g, spec, sh, body, belly) {
+  const h = sh.h / 2;
+  const slim = spec.shape === 'eel' || spec.shape === 'long';
+  const r = Math.min(0.082, Math.max(0.033, sh.h * (slim ? 0.2 : 0.13))) * (spec.eye ?? 1) * (spec.shape === 'orca' ? 0.6 : 1);
+  const ex = SHARKS.has(spec.key) ? 0.34 : 0.3, ey = -h * (slim ? 0.2 : 0.24);
+  // Gill line.
+  g.strokeStyle = css(darken(body, 0.5), 0.55);
+  g.lineWidth = 0.012;
+  if (spec.shape !== 'orca') {
+    const slits = SHARKS.has(spec.key) ? (spec.key === 'sevengill' ? 7 : 4) : 1;
+    for (let i = 0; i < slits; i++) {
+      g.beginPath();
+      g.moveTo(0.19 - i * 0.028, -h * (slits > 1 ? 0.35 : 0.6));
+      g.quadraticCurveTo(0.12 - i * 0.028, 0, 0.19 - i * 0.028, h * (slits > 1 ? 0.4 : 0.65));
+      g.stroke();
+    }
+  }
+  // Mouth.
+  const mouthY = h * (sh.nose > 0.6 ? 0.28 : 0.2);
+  if (spec.teeth || SHARKS.has(spec.key) && spec.behavior === 'hunter') {
+    path(g, [[0.49, 0.03], [0.4, mouthY * 0.7, 0.26, mouthY], [0.36, mouthY + h * 0.55, 0.47, mouthY * 0.55]]);
+    ink(g, css(0x5a1424), 0.01);
+    g.fillStyle = '#fff';
+    for (let i = 0; i < 5; i++) {
+      const t = i / 5, x = 0.47 - t * 0.19, y = 0.045 + t * (mouthY - 0.045);
+      path(g, [[x, y], [x - 0.016, y + 0.035], [x - 0.032, y + 0.006]]);
+      g.fill();
+    }
+  } else {
+    g.strokeStyle = css(OUTLINE, 0.75);
+    g.lineWidth = 0.014;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(0.485, 0.04);
+    g.quadraticCurveTo(0.42, mouthY + 0.02, spec.shape === 'fat' ? 0.32 : 0.38, mouthY * (spec.shape === 'fat' ? 1.1 : 0.8));
+    g.stroke();
+  }
+  if (spec.key === 'parrot') { path(g, [[0.5, 0.01], [0.46, -0.05, 0.42, -0.02], [0.43, 0.05, 0.47, 0.07]]); ink(g, css(0xf4f0d8), 0.01); }
+  if (spec.key === 'humphead' || spec.key === 'bumphead') { g.beginPath(); g.ellipse(0.29, -h * 0.82, 0.12, h * 0.34, -0.35, 0, Math.PI * 2); ink(g, css(darken(body, 0.08))); }
+  // Eye: white, a big pupil looking ahead, and a glint.
+  disc(g, ex, ey, r * 1.12, css(OUTLINE, 0.9));
+  disc(g, ex, ey, r, '#fff');
+  disc(g, ex + r * 0.22, ey + r * 0.04, r * 0.62, '#10131f');
+  disc(g, ex + r * 0.45, ey - r * 0.3, r * 0.24, '#fff');
+  if (spec.behavior === 'hunter') { // a frowning brow: this one means it
+    g.strokeStyle = css(OUTLINE, 0.95);
+    g.lineWidth = r * 0.5;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(ex - r * 1.3, ey - r * 1.45);
+    g.lineTo(ex + r * 1.25, ey - r * 0.7);
+    g.stroke();
+  }
+}
+
+// Spikes all round the body (puffers when they puff up; spiny fish always).
+function spikes(g, sh, len, color) {
+  const h = sh.h / 2;
+  for (let i = 0; i < 22; i++) {
+    const a = i / 22 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), x = c * 0.38, y = s * h;
+    const nx = c / 0.38, ny = s / h, m = Math.hypot(nx, ny);
+    path(g, [[x - s * 0.035, y + c * 0.025], [x + nx / m * len, y + ny / m * len], [x + s * 0.035, y - c * 0.025]]);
+    ink(g, css(color), 0.008);
+  }
+}
+
+// ---------- Sprites ----------
+const sprites = new Map();
+function spriteFor(spec, variant) {
   const key = `${spec.key}/${variant ?? ''}`;
-  if (matCache.has(key)) return matCache.get(key);
-  const std = o => caustics(new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.55, metalness: 0.05, ...o }), 0.3);
-  const m = variant === 'golden'
-    ? { body: std({ color: 0xffcf3a, metalness: 0.8, roughness: 0.25, emissive: 0x4a2a00 }), fin: std({ color: 0xffe27a, metalness: 0.6, roughness: 0.3, emissive: 0x3a2200, side: THREE.DoubleSide }) }
-    : {
-      body: std({ vertexColors: true, color: variant === 'giant' ? 0x8c8c8c : 0xffffff, emissive: variant === 'speedy' ? 0x1f7fff : 0x000000, emissiveIntensity: 0.6 }),
-      fin: std({ color: variant === 'spiny' ? 0x8a2ec8 : spec.fin, roughness: 0.6, side: THREE.DoubleSide, emissive: variant === 'speedy' ? 0x1f7fff : 0x000000, emissiveIntensity: 0.6 }),
-    };
-  matCache.set(key, m);
-  return m;
+  if (sprites.has(key)) return sprites.get(key);
+  const px = spec.key.startsWith('apex') ? 560 : 240; // pixels per body length
+  const c = canvas(BOX * px, BOX * px), g = c.getContext('2d');
+  g.setTransform(px, 0, 0, px, c.width / 2, c.height / 2);
+  if (variant === 'speedy') { g.shadowColor = '#2a9dff'; g.shadowBlur = px * 0.1; }
+  const plain = canvas(c.width, c.height), p = plain.getContext('2d');
+  p.setTransform(px, 0, 0, px, c.width / 2, c.height / 2);
+  paintFish(p, spec, variant);
+  g.drawImage(plain, -c.width / 2 / px, -c.height / 2 / px, c.width / px, c.height / px);
+  if (variant === 'speedy') g.drawImage(plain, -c.width / 2 / px, -c.height / 2 / px, c.width / px, c.height / px);
+  const out = { c, px, key, tints: new Map() };
+  sprites.set(key, out);
+  return out;
 }
-const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
-const pupilMat = new THREE.MeshStandardMaterial({ color: 0x111122, roughness: 0.2 });
-
-// One fish at length 1, facing +x. root: position and size; yaw: which way it faces; pitch: nose up or down;
-// tail: wags. The game scales root by the fish's length. variant: null or a key of VARIANTS.
-// A jellyfish at size 1: a see-through glowing bell (pitch, which pulses) and tentacles that trail and wave (tail).
-// Same parts as a fish, so the game moves it the same way.
-const jellyCache = new Map();
-function makeJelly(spec) {
-  if (!jellyCache.has(spec.key)) {
-    const tent = [];
-    for (let i = 0; i < 9; i++) { // thin tentacles round the rim, and four frilly arms in the middle
-      const a = i / 9 * Math.PI * 2, len = 0.7 + (i % 3) * 0.15;
-      tent.push(new THREE.CylinderGeometry(0.012, 0.006, len, 4).translate(Math.cos(a) * 0.36, -len / 2, Math.sin(a) * 0.36));
-    }
-    for (let i = 0; i < 4; i++) {
-      const a = i / 4 * Math.PI * 2 + 0.4;
-      tent.push(new THREE.CylinderGeometry(0.05, 0.015, 0.55, 5).translate(Math.cos(a) * 0.08, -0.3, Math.sin(a) * 0.08));
-    }
-    jellyCache.set(spec.key, {
-      bell: new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1),
-      tent: mergeGeometries(tent),
-      bellMat: new THREE.MeshStandardMaterial({ color: spec.body, emissive: spec.glow ?? 0x000000, transparent: true, opacity: 0.6, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false }),
-      tentMat: new THREE.MeshStandardMaterial({ color: spec.fin, emissive: spec.glow ?? 0x000000, transparent: true, opacity: 0.7, roughness: 0.4, depthWrite: false }),
-    });
-  }
-  const j = jellyCache.get(spec.key), root = new THREE.Group(), yaw = new THREE.Group(), pitch = new THREE.Group(), tail = new THREE.Group();
-  root.add(yaw);
-  yaw.add(pitch);
-  pitch.add(new THREE.Mesh(j.bell, j.bellMat));
-  tail.add(new THREE.Mesh(j.tent, j.tentMat));
-  pitch.add(tail);
-  root.renderOrder = 2; // see-through: drawn after the solid things
-  return { root, yaw, pitch, tail, spikes: null, mats: { body: j.bellMat, fin: j.tentMat } };
+// The sprite's silhouette in one colour (for outlines and flashes).
+function silhouette(sp, color) {
+  if (sp.tints.has(color)) return sp.tints.get(color);
+  const c = canvas(sp.c.width / 2, sp.c.height / 2), g = c.getContext('2d'); // half size is plenty for an outline
+  g.drawImage(sp.c, 0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = css(color);
+  g.fillRect(0, 0, c.width, c.height);
+  sp.tints.set(color, c);
+  return c;
 }
 
-// A serpent at length 1 (the Giant Moray): a head with a jaw that opens, and a long chain of segments that taper to
-// the tail and ripple (segs; the game moves them), each with a scrap of fin on top. Facing +x like a fish.
-const serpentCache = new Map();
-function makeSerpent(spec) {
-  const N = 20, thick = spec.thick ?? 0.05;
-  if (!serpentCache.has(spec.key)) {
-    const std = o => caustics(new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.55, ...o }), 0.3);
-    serpentCache.set(spec.key, { body: std({ color: spec.body }), stripe: std({ color: spec.stripe ?? spec.body }), fin: std({ color: spec.fin, side: THREE.DoubleSide }),
-      ball: new THREE.SphereGeometry(1, 12, 9), fin1: flatFin([[0.5, 0], [-0.5, 0], [-0.2, 0.9], [0.3, 0.7]]), tooth: new THREE.ConeGeometry(0.004, 0.018, 4) });
+// Draws a sprite canvas (1 unit = one body length) with a swimming wave: slices towards the tail move more.
+function wave(g, img, px, amp, phase, slices) {
+  const W = img.width / px, H = img.height / px, x0 = -W / 2;
+  if (slices < 2 || Math.abs(amp) < 0.002) return g.drawImage(img, x0, -H / 2, W, H);
+  const head = 0.2; // the head (right of this) holds still
+  const hx = Math.round((head - x0) * px);
+  g.drawImage(img, hx, 0, img.width - hx, img.height, x0 + hx / px, -H / 2, (img.width - hx) / px, H);
+  const sw = hx / slices;
+  for (let i = 0; i < slices; i++) {
+    const sx = i * sw, mid = x0 + (sx + sw / 2) / px, u = Math.min(1.25, (head - mid) / 0.75);
+    const dy = amp * u * u * Math.sin(phase + mid * 4.5);
+    g.drawImage(img, sx, 0, sw + 1.5, img.height, x0 + sx / px, -H / 2 + dy, (sw + 1.5) / px, H);
   }
-  const c = serpentCache.get(spec.key), root = new THREE.Group(), yaw = new THREE.Group(), pitch = new THREE.Group(), tail = new THREE.Group();
-  root.add(yaw);
-  yaw.add(pitch);
-  pitch.add(tail);
-  const segs = [];
-  for (let i = 0; i < N; i++) { // from just behind the head to the tip of the tail
-    const t = i / (N - 1), taper = 1 - t ** 1.6 * 0.82, step = 0.88 / (N - 1);
-    const seg = new THREE.Group();
-    seg.position.x = 0.36 - i * step;
-    const ball = new THREE.Mesh(c.ball, i % 4 === 1 ? c.stripe : c.body);
-    ball.scale.set(step * 0.85, thick * taper, thick * taper * 0.85);
-    const fin = new THREE.Mesh(c.fin1, c.fin);
-    fin.scale.set(step * 0.9, thick * taper * 0.9, 1);
-    fin.position.y = thick * taper * 0.8;
-    seg.add(ball, fin);
-    pitch.add(seg);
-    segs.push(seg);
+}
+const slicesFor = g => { // fewer slices for a fish that's small on screen
+  const m = g.getTransform(), size = Math.hypot(m.a, m.b);
+  return size < 26 ? 0 : size < 90 ? 7 : size < 260 ? 12 : 20;
+};
+
+// ---------- A fish in the scene ----------
+// One fish at length 1, facing +x. root: position and size. The game turns it with yaw.rotation.y (0 = facing
+// right, -PI = left), tips it with pitch.rotation.z, rolls it with pitch.rotation.x, and swims it with swim/swing.
+function fishObj(draw, order = 30) {
+  const o = { root: null, yaw: { rotation: { y: 0 } }, pitch: { rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } } },
+    tail: { rotation: { x: 0, y: 0, z: 0 } }, spikes: null, swim: 0, swing: 0.6, flash: 0, rim: null, mats: null };
+  const emissive = { setRGB: r => { o.flash = r; } };
+  o.mats = { body: { emissive }, stripe: { emissive } };
+  o.root = new Node(g => draw(g, o), order);
+  return o;
+}
+// Turns the canvas to the fish's facing, tilt and roll. Leaves it in canvas axes (y down), body length 1.
+function orient(g, o) {
+  const yaw = o.yaw.rotation.y, c = Math.cos(yaw), side = c >= 0 ? 1 : -1;
+  const sx = side * Math.max(0.14, Math.min(1, Math.abs(c) / 0.939));
+  const rx = o.pitch.rotation.x, roll = Math.cos(rx);
+  const sy = rx > 1.15 && rx < 1.45 ? -0.9 : Math.abs(roll) < 0.35 ? (roll < 0 ? -0.35 : 0.35) : roll; // 1.3: stunned, belly up
+  g.rotate(o.pitch.rotation.z * side);
+  g.scale(sx * o.pitch.scale.x, -sy * o.pitch.scale.y);
+}
+
+function drawFish(g, o) {
+  g.save();
+  orient(g, o);
+  g.scale(1.14, 1.14); // drawn a touch bigger than its touch circle, so it reads on a phone
+  const sp = o.sprite, slices = slicesFor(g), amp = 0.075 * o.swing * (o.spec.shape === 'eel' ? 1.5 : o.spec.shape === 'round' ? 0.4 : 1);
+  if (o.rim?.visible) { // an outline: the silhouette nudged out in eight directions, then the fish on top
+    const sil = silhouette(sp, o.rim.color), t = o.rim.t * 0.8;
+    for (let i = 0; i < 8; i++) {
+      g.save();
+      g.translate(Math.cos(i * Math.PI / 4) * t, Math.sin(i * Math.PI / 4) * t);
+      wave(g, sil, sp.px / 2, amp, o.swim, Math.min(slices, 7));
+      g.restore();
+    }
   }
-  const head = new THREE.Mesh(c.ball, c.body), jaw = new THREE.Group(), lower = new THREE.Mesh(c.ball, c.body);
-  head.scale.set(0.085, thick * 1.25, thick * 1.05);
-  head.position.x = 0.42;
-  jaw.position.set(0.36, -thick * 0.35, 0);
-  lower.scale.set(0.075, thick * 0.55, thick * 0.9);
-  lower.position.x = 0.06;
-  jaw.add(lower);
-  for (let k = 0; k < 6; k++) for (const side of [1, -1]) { // teeth along the jaw
-    const tooth = new THREE.Mesh(c.tooth, teethMat);
-    tooth.position.set(0.03 + k * 0.016, thick * 0.25, side * thick * 0.6);
-    jaw.add(tooth);
+  if (o.spikes && o.spec.behavior === 'puff' && o.spikes.scale.x > 0.05) spikes(g, SHAPES[o.spec.shape], 0.13 * o.spikes.scale.x, o.spec.fin);
+  wave(g, sp.c, sp.px, amp, o.swim, slices);
+  if (o.flash > 0.02) { g.globalAlpha = Math.min(0.7, o.flash); wave(g, silhouette(sp, 0xff2030), sp.px / 2, amp, o.swim, slices); }
+  g.restore();
+}
+
+// A jellyfish at size 1: a see-through glowing bell and tentacles that trail and wave.
+function drawJelly(g, o) {
+  const s = o.spec;
+  g.save();
+  g.scale(o.pitch.scale.x, o.pitch.scale.y);
+  const glow = g.createRadialGradient(0, 0.1, 0.05, 0, 0.1, 0.75);
+  glow.addColorStop(0, css(lighten(s.body, 0.3), 0.35));
+  glow.addColorStop(1, css(s.body, 0));
+  disc(g, 0, 0.1, 0.75, glow);
+  g.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    const x = -0.34 + i * 0.085, len = 0.62 + (i % 3) * 0.14, sway = Math.sin(o.swim + i * 0.9) * 0.08 + o.tail.rotation.z * 0.5;
+    g.strokeStyle = css(s.fin, 0.8);
+    g.lineWidth = i % 2 ? 0.014 : 0.026;
+    g.beginPath();
+    g.moveTo(x, 0.02);
+    g.bezierCurveTo(x + sway, -len * 0.35, x - sway, -len * 0.7, x + sway * 1.4, -len);
+    g.stroke();
   }
-  for (const side of [1, -1]) {
-    const e = new THREE.Mesh(c.ball, eyeMat), pu = new THREE.Mesh(c.ball, pupilMat);
-    e.scale.setScalar(thick * 0.32);
-    e.position.set(0.455, thick * 0.55, side * thick * 0.7);
-    pu.scale.setScalar(thick * 0.18);
-    pu.position.set(0.47, thick * 0.58, side * thick * 0.85);
-    pitch.add(e, pu);
+  const grad = g.createRadialGradient(-0.12, 0.28, 0.02, 0, 0.1, 0.55);
+  grad.addColorStop(0, css(s.belly, 0.95));
+  grad.addColorStop(0.55, css(s.body, 0.72));
+  grad.addColorStop(1, css(s.fin, 0.85));
+  g.beginPath();
+  g.moveTo(-0.5, 0);
+  g.bezierCurveTo(-0.52, 0.52, 0.52, 0.52, 0.5, 0);
+  for (let i = 0; i < 5; i++) g.quadraticCurveTo(0.4 - i * 0.2, 0.1, 0.3 - i * 0.2, 0);
+  g.closePath();
+  ink(g, grad, 0.018, css(darken(s.fin, 0.35), 0.9));
+  for (let i = 0; i < 4; i++) disc(g, -0.21 + i * 0.14, 0.17 + (i % 2) * 0.06, 0.035, css(0xffffff, 0.55));
+  g.restore();
+}
+
+// The Giant Moray at length 1: a long rippling body (segs move it) with a head and a jaw that gapes.
+function drawSerpent(g, o) {
+  const s = o.spec, thick = s.thick ?? 0.05, n = o.segs.length;
+  g.save();
+  orient(g, o);
+  const pts = o.segs.map((seg, i) => {
+    const t = i / (n - 1);
+    return { x: 0.36 - i * 0.88 / (n - 1), y: -seg.position.y, r: thick * (1 - t ** 1.6 * 0.82) * 1.15 };
+  });
+  const flash = o.flash, body = mix(s.body, 0xff2030, flash), line = css(OUTLINE, 0.9);
+  const run = (k, shift = 0) => pts.map(p => [p.x, p.y + k * p.r + shift]);
+  g.beginPath(); // the fin along its back
+  run(-1.85).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  run(-0.4).reverse().forEach(([x, y]) => g.lineTo(x, y));
+  g.closePath();
+  ink(g, css(mix(s.fin, 0xff2030, flash)), 0.006, line);
+  g.beginPath();
+  run(-1).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  const tip = pts[n - 1];
+  g.lineTo(tip.x - 0.035, tip.y);
+  run(1).reverse().forEach(([x, y]) => g.lineTo(x, y));
+  g.closePath();
+  ink(g, css(body), 0.007, line);
+  for (let i = 1; i < n; i += 2) { // blotches and belly
+    const p = pts[i];
+    disc(g, p.x, p.y - p.r * 0.2, p.r * 0.45, css(s.stripe, 0.85));
+    disc(g, p.x + 0.015, p.y + p.r * 0.55, p.r * 0.28, css(s.belly, 0.8));
   }
-  pitch.add(head, jaw);
-  return { root, yaw, pitch, tail, spikes: null, mats: { body: c.body, stripe: c.stripe }, segs, jaw };
+  const jaw = -o.jaw.rotation.z, hy = 0;
+  g.save(); // lower jaw swings down about its hinge
+  g.translate(0.36, hy + thick * 0.35);
+  g.rotate(jaw);
+  path(g, [[0, -thick * 0.2], [0.07, -thick * 0.3, 0.135, 0], [0.1, thick * 0.9, 0, thick * 0.8]]);
+  ink(g, css(body), 0.006, line);
+  g.fillStyle = '#fff';
+  for (let k = 0; k < 6; k++) { const x = 0.035 + k * 0.016; path(g, [[x, -thick * 0.25], [x + 0.005, -thick * 0.62], [x + 0.01, -thick * 0.25]]); g.fill(); }
+  g.restore();
+  path(g, [[0.33, -thick * 1.3], [0.46, -thick * 1.5, 0.52, -thick * 0.1], [0.45, thick * 0.3, 0.34, thick * 0.5], [0.3, 0, 0.33, -thick * 1.3]]);
+  ink(g, css(body), 0.007, line);
+  g.fillStyle = '#fff';
+  for (let k = 0; k < 6; k++) { const x = 0.4 + k * 0.016; path(g, [[x, thick * 0.2], [x + 0.005, thick * 0.62], [x + 0.01, thick * 0.2]]); g.fill(); }
+  disc(g, 0.44, -thick * 0.62, thick * 0.34, '#ffe14a');
+  disc(g, 0.448, -thick * 0.62, thick * 0.16, '#10131f');
+  g.strokeStyle = line;
+  g.lineWidth = 0.008;
+  g.beginPath(); g.moveTo(0.41, -thick * 1.25); g.lineTo(0.475, -thick * 0.82); g.stroke();
+  g.restore();
 }
 
 export function makeFish(spec, variant = null) {
-  if (spec.shape === 'jelly') return makeJelly(spec);
-  if (spec.serpent) return makeSerpent(spec);
-  const p = partsFor(spec), sh = p.sh, mats = matsFor(spec, variant);
-  const root = new THREE.Group(), yaw = new THREE.Group(), pitch = new THREE.Group(), tail = new THREE.Group();
-  root.add(yaw);
-  yaw.add(pitch);
-  const body = new THREE.Mesh(p.body, mats.body);
-  pitch.add(body);
-  tail.position.x = -0.46;
-  tail.add(new THREE.Mesh(p.tail, mats.fin));
-  pitch.add(tail);
-  if (spec.shape !== 'round') {
-    const d = new THREE.Mesh(p.dorsal, mats.fin);
-    d.position.set(0.02, sh.h / 2 * 0.9 * (sh.head ? 1.05 : 1), 0);
-    d.scale.setScalar((spec.shape === 'disc' ? 1.5 : 1) * (spec.dorsal ?? 1)); // sharks and orcas: a tall fin
-    pitch.add(d);
+  if (spec.shape === 'jelly') {
+    const o = fishObj(drawJelly, 28);
+    o.spec = spec;
+    return o;
   }
-  for (const side of [1, -1]) {
-    const f = new THREE.Mesh(p.side, mats.fin);
-    f.position.set(0.1, -sh.h * 0.12, side * sh.w / 2 * 0.85);
-    f.rotation.y = side * 0.5;
-    pitch.add(f);
-    // Eyes sit on the body's surface near the nose (bigger heads push them out).
-    const k = sh.head ? 1 + sh.head * 0.6 : 1, ey = sh.h / 2 * 0.22 * k, ez = sh.w / 2 * Math.sqrt(0.59) * k;
-    const e = new THREE.Mesh(p.eye, eyeMat), pu = new THREE.Mesh(p.pupil, pupilMat);
-    e.position.set(0.3, ey, side * ez);
-    pu.position.set(0.33, ey, side * (ez + 0.045 * (spec.eye ?? 1)));
-    pitch.add(e, pu);
+  if (spec.serpent) {
+    const o = fishObj(drawSerpent, 32);
+    Object.assign(o, { spec, segs: Array.from({ length: 20 }, () => ({ position: { y: 0, z: 0 } })), jaw: { rotation: { z: 0 } } });
+    return o;
   }
-  let spikes = null;
-  if (spec.behavior === 'puff' || variant === 'spiny') { // puffers grow theirs when they puff up; spiny fish always have them
-    p.spikes ??= spikeGeometry(sh);
-    spikes = new THREE.Mesh(p.spikes, mats.fin);
-    spikes.scale.setScalar(variant === 'spiny' ? 0.85 : 0.001);
-    pitch.add(spikes);
+  const o = fishObj(drawFish);
+  o.spec = spec;
+  o.sprite = spriteFor(spec, variant);
+  if (spec.behavior === 'puff' || variant === 'spiny') { // puffers grow theirs when they puff up; spiny fish have them painted on
+    const v = variant === 'spiny' ? 0.85 : 0.001;
+    o.spikes = { scale: { x: v, setScalar(k) { this.x = k; } } };
   }
-  if (p.teeth) pitch.add(new THREE.Mesh(p.teeth, teethMat));
-  if (p.bill) pitch.add(new THREE.Mesh(p.bill, mats.fin));
-  if (p.patch) for (const side of [1, -1]) {
-    const m = new THREE.Mesh(p.patch, eyeMat);
-    m.position.set(0.2, sh.h * 0.13, side * sh.w / 2 * 0.86);
-    m.scale.set(0.11, 0.045, 0.03);
-    pitch.add(m);
-  }
-  return { root, yaw, pitch, tail, spikes, mats, body }; // mats: an apex flashes its own body red when bitten
+  return o;
 }
 
-// A coloured outline round a fish: its body again, a little bigger and drawn from the inside, so only the edge shows.
-// t is how thick (in body lengths); 0 hides it. Jellies and serpents have no single body, so they get none.
-const rimMats = {}, rimSize = new THREE.Vector3();
+// A coloured outline round a fish. t is how thick (in body lengths); 0 hides it. Jellies and serpents get none.
 export function setRim(o, color, t) {
-  if (!o.body || (!o.rim && !t)) return;
-  if (!o.rim) {
-    o.body.geometry.computeBoundingBox();
-    o.rim = new THREE.Mesh(o.body.geometry, rimMats[color] ??= new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, fog: false }));
-    o.body.parent.add(o.rim);
-  }
-  o.rim.visible = t > 0;
-  const s = o.body.geometry.boundingBox.getSize(rimSize);
-  o.rim.scale.set(1 + 2 * t / s.x, 1 + 2 * t / s.y, 1 + 2 * t / s.z);
+  if (!o.sprite) return;
+  if (!t) { if (o.rim) o.rim.visible = false; return; }
+  o.rim = { color, t, visible: true };
 }
 
-// Small pictures of each fish for the food chain bar, rendered once with a throwaway renderer.
+// Small pictures of each fish for the food chain bar.
 export function makeIcons(specs) {
-  const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-  r.setSize(96, 64, false);
-  const sc = new THREE.Scene();
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x446688, 2.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-  sun.position.set(1, 2, 3);
-  sc.add(sun);
-  const cam = new THREE.PerspectiveCamera(30, 1.5, 0.1, 10);
-  cam.position.set(-0.12, 0, 2.5);
-  const out = {};
+  const c = canvas(96, 64), g = c.getContext('2d'), out = {};
   for (const s of specs) {
-    const f = makeFish(s);
-    f.yaw.rotation.y = s.shape === 'long' ? -0.25 : -0.5;
-    if (f.spikes) f.spikes.scale.setScalar(0.6);
-    sc.add(f.root);
-    r.render(sc, cam);
-    out[s.key] = r.domElement.toDataURL();
-    sc.remove(f.root);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, 96, 64);
+    const k = s.shape === 'jelly' ? 46 : s.bill || s.key === 'sawfish' ? 58 : Math.min(74, 52 / ((SHAPES[s.shape]?.h ?? 0.4) + 0.3));
+    g.setTransform(k, 0, 0, k, 49, s.shape === 'jelly' ? 26 : 32);
+    if (s.shape === 'jelly') {
+      g.scale(1, -1);
+      const o = makeFish(s);
+      drawJelly(g, o);
+    } else paintFish(g, s, null);
+    out[s.key] = c.toDataURL();
   }
-  r.dispose();
-  r.forceContextLoss();
   return out;
 }
 
-// ---------- Scenery ----------
-// Everything static is merged into one mesh (one draw call), coloured per vertex.
-function colored(geo, color, m) {
-  const g = (geo.index ? geo.toNonIndexed() : geo).applyMatrix4(m);
-  const c = new THREE.Color(color), col = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < col.length; i += 3) c.toArray(col, i);
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
-}
-const M = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
-  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
-
-// How far the scenery reaches either side (a little past the edge of the play area), and how many times wider that
-// is than the original sea, so prop counts keep the same density.
-const SPAN = WORLD.x + 300, WIDE = SPAN / 4200;
-const across = (i, n, jitter, R) => -SPAN + (i + 0.5) * 2 * SPAN / n + R(-jitter, jitter); // n things spread evenly across
-
-// The sea floor's dunes, so props can sit on it.
-const floorAt = (x, z, base) => base + 30 * Math.sin(x / 420) + 22 * Math.sin(z / 310 + x / 760);
-
-// The water's colour at a height: lighter near the surface, darker down deep. The fog follows it.
-// water: { top, bottom } colours (a level's own, or its zone's).
-export const waterAt = (water, y, c = new THREE.Color()) =>
-  c.set(water.bottom).lerp(new THREE.Color(water.top), Math.min(1, Math.max(0, (y + WORLD.y) / (2 * WORLD.y))));
-
-// Kelp: tall strands from the sea floor towards the surface, with leaves along them, merged into one mesh. They
-// sway in the vertex shader (more the higher up), so a whole forest costs one draw call.
-const KELP_SWAY = `
-{ float kh = clamp((transformed.y + ${(WORLD.y + 70).toFixed(1)}) / 2800.0, 0.0, 1.0);
-  transformed.x += sin(uTime * 0.8 + transformed.x * 0.002 + transformed.z * 0.003) * 110.0 * kh * kh;
-  transformed.z += cos(uTime * 0.6 + transformed.x * 0.003) * 50.0 * kh * kh; }`;
-function kelpForest(zone, spot, R, base, rand) {
-  const geos = [], cols = zone.kelpColors ?? [0x7a8a2a];
-  for (let i = 0, n = Math.round((spot.kelp ?? 0) * WIDE); i < n; i++) {
-    const x = R(-SPAN, SPAN), z = R(-2700, -180), y0 = floorAt(x, z, base), h = R(0.45, 1) * (WORLD.y - y0 + 60), col = cols[Math.floor(rand() * cols.length)];
-    geos.push(colored(new THREE.CylinderGeometry(7, 12, h, 5, Math.ceil(h / 120)).translate(0, h / 2, 0), col, M(x, y0, z)));
-    for (let y = 80; y < h; y += R(70, 110)) { // leaves, alternating sides, drooping a little
-      const side = Math.round(y / 90) % 2 ? 1 : -1, lw = R(70, 120);
-      geos.push(colored(new THREE.PlaneGeometry(lw, R(18, 28), 2, 1).translate(lw / 2, 0, 0), col, M(x, y0 + y, z, R(-0.4, 0.4), side > 0 ? 0 : Math.PI, R(-0.6, -0.2))));
-    }
-  }
-  if (!geos.length) return null;
-  const mat = caustics(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, side: THREE.DoubleSide }), 0.3);
-  const shade = mat.onBeforeCompile;
-  mat.onBeforeCompile = sh => {
-    shade(sh);
-    sh.vertexShader = `uniform float uTime;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>${KELP_SWAY}`);
-  };
-  mat.customProgramCacheKey = () => 'kelp';
-  return new THREE.Mesh(mergeGeometries(geos), mat);
-}
-
-// Each level's landmark: big scenery that makes the spot recognisable, merged in with the other props.
-function landmark(kind, geos, R, base, rand, CORAL) {
-  const at = (x, z) => floorAt(x, z, base), pick = () => CORAL[Math.floor(rand() * CORAL.length)];
-  if (kind === 'garden') { // giant brain corals with tall coral trees around them
-    for (let i = 0, n = Math.round(7 * WIDE); i < n; i++) {
-      const x = across(i, n, 300, R), z = R(-1900, -900), r = R(220, 340);
-      geos.push(colored(new THREE.IcosahedronGeometry(1, 2), pick(), M(x, at(x, z), z, 0, R(0, 3), 0, r, r * 0.65, r)));
-      for (let b = 0; b < 6; b++) {
-        const len = R(300, 520);
-        geos.push(colored(new THREE.CylinderGeometry(10, 22, len, 5).translate(0, len / 2, 0), pick(), M(x + R(-280, 280), at(x, z), z + R(-200, 200), R(-0.3, 0.3), 0, R(-0.5, 0.5))));
-      }
-    }
-  } else if (kind === 'grass') { // a seagrass meadow
-    for (let i = 0, n = Math.round(520 * WIDE); i < n; i++) {
-      const x = R(-SPAN, SPAN), z = R(-2200, -150), h = R(70, 230);
-      geos.push(colored(new THREE.ConeGeometry(6, h, 3).translate(0, h / 2, 0), i % 3 ? 0x58b85c : 0x7fcf5a, M(x, at(x, z), z, R(-0.2, 0.2), R(0, 3), R(-0.3, 0.3))));
-    }
-  } else if (kind === 'wreck') { // a sunken ship, half buried and tilted, with barrels scattered around
-    const x = R(-400, 400), z = -1500, tilt = M(x, at(x, z) + 120, z, 0, 0.35, 0.18);
-    const part = (geo, color, m) => geos.push(colored(geo, color, tilt.clone().multiply(m)));
-    part(new THREE.BoxGeometry(1700, 300, 420), 0x5b4632, M(0, 0, 0));
-    part(new THREE.ConeGeometry(300, 420, 4).rotateZ(-Math.PI / 2), 0x5b4632, M(1060, 0, 0, Math.PI / 4, 0, 0, 1, 0.75, 1)); // bow
-    part(new THREE.BoxGeometry(420, 220, 320), 0x3e2f22, M(-450, 260, 0)); // cabin
-    part(new THREE.CylinderGeometry(20, 26, 1100, 6).translate(0, 550, 0), 0x3e2f22, M(150, 150, 0, 0, 0, -0.25)); // mast
-    part(new THREE.CylinderGeometry(18, 22, 650, 6).translate(0, 325, 0), 0x3e2f22, M(-200, 150, 0, 0, 0, 1.1)); // broken mast
-    for (let i = 0; i < 7; i++) {
-      const bx = x + R(-1000, 1000), bz = z + R(250, 600);
-      geos.push(colored(new THREE.CylinderGeometry(45, 45, 90, 8), 0x7a5a38, M(bx, at(bx, bz) + 40, bz, R(0, 1.6), 0, R(0, 1.6))));
-    }
-  } else if (kind === 'arches') { // stone arches standing on the floor, coral on top
-    for (let i = 0, n = Math.round(4 * WIDE); i < n; i++) {
-      const x = across(i, n, 300, R), z = R(-2200, -900), r = R(380, 520), t = R(70, 110);
-      geos.push(colored(new THREE.TorusGeometry(r, t, 5, 12, Math.PI), 0x76889a, M(x, at(x, z) - t * 0.5, z, 0, R(-0.5, 0.5), 0)));
-      geos.push(colored(new THREE.IcosahedronGeometry(1, 1), pick(), M(x, at(x, z) + r + t * 0.6, z, 0, 0, 0, t * 1.2, t * 0.6, t * 1.2)));
-    }
-  } else if (kind === 'wall') { // the reef wall at the edge of the drop-off
-    for (let i = 0, n = Math.round(70 * WIDE); i < n; i++) {
-      const x = across(i, n, 40, R), z = R(-1500, -1250), h = R(500, 1100), r = R(140, 220), y0 = at(x, z);
-      for (let y = y0; y < y0 + h; y += r * 1.1) geos.push(colored(new THREE.DodecahedronGeometry(1, 0), (i + Math.round(y / r)) % 2 ? 0x6d7f92 : 0x7a8ea0, M(x, y, z + R(-60, 60), R(0, 3), R(0, 3), R(0, 3), r, r * 0.8, r)));
-      if (rand() < 0.7) geos.push(colored(new THREE.IcosahedronGeometry(1, 1), pick(), M(x, y0 + h, z + 40, 0, 0, 0, r * 0.8, r * 0.45, r * 0.8)));
-    }
-  } else if (kind === 'kelpEdge') { // where the forest ends: a line of boulders and sand ripples
-    for (let i = 0, n = Math.round(30 * WIDE); i < n; i++) {
-      const x = across(i, n, 120, R), z = R(-2400, -1600), r = R(120, 260);
-      geos.push(colored(new THREE.DodecahedronGeometry(1, 0), i % 2 ? 0x7d8a88 : 0x6c7a78, M(x, at(x, z) + r * 0.3, z, R(0, 3), R(0, 3), R(0, 3), r, r * 0.7, r)));
-    }
-    for (let i = 0, n = Math.round(60 * WIDE); i < n; i++) {
-      const x = R(-SPAN, SPAN), z = R(-1200, -200);
-      geos.push(colored(new THREE.CylinderGeometry(18, 18, 500, 4).rotateZ(Math.PI / 2), 0xe2d2a8, M(x, at(x, z) + 4, z, 0, R(-0.2, 0.2), 0, 1, 0.25, 1)));
-    }
-  } else if (kind === 'boulders') { // giant boulders with sea stars on them
-    for (let i = 0, n = Math.round(9 * WIDE); i < n; i++) {
-      const x = across(i, n, 300, R), z = R(-2000, -900), r = R(260, 460), y = at(x, z) + r * 0.4;
-      geos.push(colored(new THREE.DodecahedronGeometry(1, 1), 0x6f7d7a, M(x, y, z, R(0, 3), R(0, 3), R(0, 3), r, r * 0.75, r)));
-      for (let k = 0; k < 5; k++) {
-        const a = R(0, Math.PI * 2), s = R(30, 50);
-        geos.push(colored(new THREE.CircleGeometry(1, 5), k % 2 ? 0xff7a3a : 0xc04ab0, M(x + Math.cos(a) * r * 0.8, y + R(0, r * 0.5), z + Math.sin(a) * r * 0.6 + r * 0.3, R(-0.5, 0.5), 0, R(0, 3), s)));
-      }
-    }
-  } else if (kind === 'canopy') { // floating mats of kelp under the surface, where the strands reach the top
-    for (let i = 0, n = Math.round(40 * WIDE); i < n; i++) {
-      const x = R(-SPAN, SPAN), z = R(-2600, -300), r = R(160, 320);
-      geos.push(colored(new THREE.IcosahedronGeometry(1, 1), i % 2 ? 0x8a8a2e : 0x6f7a26, M(x, WORLD.y + R(20, 70), z, 0, R(0, 3), 0, r, 22, r * 0.6)));
-    }
-  } else if (kind === 'barren') { // spiny purple urchins all over the floor, and bare rock
-    const spike = new THREE.ConeGeometry(4, 40, 3).translate(0, 20, 0);
-    for (let i = 0, n = Math.round(160 * WIDE); i < n; i++) {
-      const x = R(-SPAN, SPAN), z = R(-2400, -150), r = R(18, 32), y = at(x, z) + r * 0.6;
-      geos.push(colored(new THREE.IcosahedronGeometry(1, 0), 0x5a2a7a, M(x, y, z, 0, R(0, 3), 0, r)));
-      for (let k = 0; k < 6; k++) geos.push(colored(spike.clone(), 0x7a3aa0, M(x, y, z, R(-1.4, 1.4), R(0, 6), R(-1.4, 1.4), r / 25)));
-    }
-  } else if (kind === 'stand') { // ancient kelp: thick old trunks rising to the surface
-    for (let i = 0, n = Math.round(14 * WIDE); i < n; i++) {
-      const x = across(i, n, 250, R), z = R(-2200, -1000), y0 = at(x, z), h = WORLD.y - y0 + 60;
-      geos.push(colored(new THREE.CylinderGeometry(22, 48, h, 6).translate(0, h / 2, 0), 0x5e6a1e, M(x, y0, z, 0, 0, R(-0.08, 0.08))));
-      geos.push(colored(new THREE.DodecahedronGeometry(1, 0), 0x4a4a2a, M(x, y0 + 20, z, 0, 0, 0, 90, 50, 90))); // its holdfast
-    }
-  }
-}
-
-// Cracked rock: sandy, two-tone and blotchy, so it reads as "breakable". An arch door's cracked rocks are merged into
-// a mesh of their own (not with the other scenery), so the door can vanish when you smash it.
-const crackedMat = caustics(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }), 0.4);
-function crackedGeometry(rand) {
-  const g = new THREE.DodecahedronGeometry(1, 0).toNonIndexed(), n = g.attributes.position.count, col = new Float32Array(n * 3), c = new THREE.Color();
-  for (let t = 0; t < n; t += 3) { // one colour per triangle: sand, darker sand, or a dark crack
-    const r = rand();
-    c.set(r < 0.18 ? 0x4a3a2a : r < 0.55 ? 0x9a7c56 : 0xc4a77c);
-    for (let k = 0; k < 3; k++) c.toArray(col, (t + k) * 3);
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
-}
-
-// Obstacles on the play plane (z = 0): rock pillars rising from the floor, and tall arches (never two in a row).
-// Each rock is also a collision circle (x, y, r) that you and the fish can't pass through. None near where you start.
-// The bottom of each arch leg is a cracked door: boost into it and it smashes, so you can cut straight under the arch
-// instead of swimming over the top (a shortcut). A door's circles carry crack (its id) and mesh (its merged rocks).
-function obstacles(geos, R, rand, CORAL, clear = [], group) {
-  const circles = [], floor = -WORLD.y - 50, half = WORLD.x - 300, n = OBSTACLES.count;
-  let lastArch = false;
-  const rock = (x, y, r, k) => {
-    geos.push(colored(new THREE.DodecahedronGeometry(1, 0), k % 2 ? 0x75899a : 0x667b8c, M(x, y, 0, R(0, 3), R(0, 3), R(0, 3), r, r * 0.92, r * 0.8)));
-    circles.push({ x, y, r: r * 0.9 });
-  };
-  const cap = (x, y, r) => geos.push(colored(new THREE.IcosahedronGeometry(1, 1), CORAL[Math.floor(rand() * CORAL.length)], M(x, y, 0, 0, R(0, 3), 0, r, r * 0.5, r * 0.7)));
-  for (let i = 0; i < n; i++) {
-    const x = -half + (i + 0.5) * 2 * half / n + R(-250, 250), roll = rand();
-    if (Math.abs(x) < OBSTACLES.clear) continue; // open water where you start (moving these aside piled them on top of each other)
-    if (clear.some(c => Math.abs(x - c) < 1500)) continue; // room for the level's wreck (and lair)
-    const arch = roll >= 0.65 && !lastArch; // arches side by side looked like a wall of rings
-    lastArch = arch;
-    if (!arch) { // a pillar: a stack of rocks getting smaller towards the top
-      let y = floor, r = R(150, 240);
-      for (let k = 0, h = 3 + Math.floor(rand() * 6); k < h; k++, r *= R(0.8, 0.9)) { // 3-8 rocks: some reach mid-water
-        y += k ? r * 1.5 : r * 0.6;
-        rock(x + R(-30, 30), y, r, k);
-      }
-      if (rand() < 0.6) cap(x, y + r * 0.8, r * 1.1);
-    } else { // a tall arch: going over the top is a long way round, smashing through its doors is the shortcut
-      const w = R(380, 600), h = R(1150, 1700), r = R(100, 140), doorTop = floor + Math.min(h * 0.45, 640);
-      for (const side of [-1, 1]) {
-        const door = [], id = `${i}/${side}`;
-        for (let y = floor + r * 0.5; y < floor + h - r; y += r * 1.4) {
-          if (y < doorTop) door.push(y);
-          else rock(x + side * w, y, r, Math.round(y));
-        }
-        const mesh = new THREE.Mesh(mergeGeometries(door.map(y => crackedGeometry(rand).applyMatrix4(M(x + side * w, y, 0, R(0, 3), R(0, 3), R(0, 3), r * 1.05, r, r * 0.85)))), crackedMat);
-        group.add(mesh);
-        for (const y of door) circles.push({ x: x + side * w, y, r: r * 0.9, crack: id, mesh });
-      }
-      for (let k = 0; k <= 8; k++) {
-        const a = Math.PI * k / 8;
-        rock(x - Math.cos(a) * w, floor + h - r + Math.sin(a) * r * 2.2, r, k);
-      }
-      cap(x, floor + h + r * 1.4, r * 1.3);
-    }
-  }
-  return circles;
-}
-
-// Builds one level's scenery into the scene: its zone's style with the level's own colours, prop mix and landmark.
-// rand is a seeded generator, so a level looks the same every time. clear: x positions to keep free of rocks. Returns update(dt, camera) for the moving
-// bits (light rays, bubbles, marine snow), dispose(), and circles: the obstacles you can't swim through.
-export function makeZone(zone, spot, scene, rand, clear = []) {
-  const group = new THREE.Group(), base = -WORLD.y - 70, R = (a, b) => a + rand() * (b - a), water = spot.water ?? zone.water;
-  scene.add(group);
-
-  // Background: a huge gradient wall far behind everything (no fog on it).
-  const bg = new THREE.PlaneGeometry(2 * SPAN + 6000, 9000, 1, 12), bc = new Float32Array(bg.attributes.position.count * 3), c = new THREE.Color();
-  for (let i = 0; i < bg.attributes.position.count; i++) waterAt(water, bg.attributes.position.getY(i) * 0.9, c).toArray(bc, i * 3);
-  bg.setAttribute('color', new THREE.BufferAttribute(bc, 3));
-  const wall = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-  wall.position.z = -3800;
-  group.add(wall);
-
-  // Sea floor with dunes.
-  const fl = new THREE.PlaneGeometry(2 * SPAN + 5000, 7000, Math.round(80 * WIDE), 36).rotateX(-Math.PI / 2);
-  const fp = fl.attributes.position;
-  for (let i = 0; i < fp.count; i++) fp.setY(i, floorAt(fp.getX(i), fp.getZ(i) - 2000, base) - base);
-  fl.computeVertexNormals();
-  const floor = new THREE.Mesh(fl, caustics(new THREE.MeshStandardMaterial({ color: spot.floor ?? zone.floor, flatShading: true, roughness: 0.95 }), 0.55));
-  floor.position.set(0, base, -2000);
-  group.add(floor);
-
-  // The surface, seen from below: a faint sheet tinted like the water just under it (a near-white one washed the
-  // top of the screen out).
-  const surf = new THREE.Mesh(new THREE.PlaneGeometry(2 * SPAN + 5000, 7000).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(water.top).lerp(new THREE.Color(0xffffff), 0.25), transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }));
-  surf.position.set(0, WORLD.y + 90, -2000);
-  group.add(surf);
-
-  // Coral, rocks and weed behind the play plane (z < 0); the camera's perspective gives them parallax.
-  // The level sets how many props there are and how much of the mix is rock and weed.
-  const CORAL = zone.palette ?? [0xff6f91, 0xff9f43, 0xb36bff, 0xffd166, 0x5ee6b0, 0xff5e5e]; // the kelp forest has its own: anemones and sponges
-  const geos = [], kinds = [0.3, 0.2, 0.15, 0.1, 0.15 * (spot.rocks ?? 1), 0.1 * (spot.weed ?? 1)];
-  const total = kinds.reduce((a, b) => a + b), cut = kinds.map((k, i) => kinds.slice(0, i + 1).reduce((a, b) => a + b) / total);
-  for (let i = 0, n = Math.round((spot.coral ?? 150) * WIDE); i < n; i++) {
-    const x = R(-SPAN, SPAN), z = R(-2900, -120), y = floorAt(x, z, base), roll = rand(), col = CORAL[Math.floor(rand() * CORAL.length)];
-    const kind = cut.findIndex(c => roll < c); // 0 branch, 1 brain, 2 tube, 3 fan, 4 rock, 5 weed
-    if (kind === 0) { // branching coral
-      for (let b = 0, n = 4 + Math.floor(rand() * 4); b < n; b++) {
-        const len = R(90, 240), tilt = R(-0.7, 0.7), r = R(7, 13);
-        geos.push(colored(new THREE.CylinderGeometry(r * 0.6, r, len, 5).translate(0, len / 2, 0), col, M(x + R(-20, 20), y, z + R(-20, 20), R(-0.3, 0.3), 0, tilt)));
-      }
-    } else if (kind === 1) { // brain coral
-      const r = R(50, 120);
-      geos.push(colored(new THREE.IcosahedronGeometry(1, 1), col, M(x, y, z, 0, R(0, 3), 0, r, r * 0.6, r)));
-    } else if (kind === 2) { // tube coral
-      for (let b = 0, n = 3 + Math.floor(rand() * 4); b < n; b++) {
-        const h = R(60, 180), r = R(12, 22);
-        geos.push(colored(new THREE.CylinderGeometry(r, r * 0.8, h, 7).translate(0, h / 2, 0), col, M(x + R(-40, 40), y, z + R(-30, 30))));
-      }
-    } else if (kind === 3) { // sea fan
-      const r = R(90, 200);
-      geos.push(colored(new THREE.CircleGeometry(1, 9, 0, Math.PI), col, M(x, y, z, 0, R(-0.4, 0.4), 0, r)));
-    } else if (kind === 4) { // rock
-      const r = R(50, 160);
-      geos.push(colored(new THREE.DodecahedronGeometry(1, 0), 0x6f8796, M(x, y + r * 0.2, z, R(0, 3), R(0, 3), R(0, 3), r, r * R(0.5, 0.9), r)));
-    } else { // weed
-      for (let b = 0, n = 3 + Math.floor(rand() * 3); b < n; b++) {
-        const h = R(120, 300);
-        geos.push(colored(new THREE.ConeGeometry(10, h, 4).translate(0, h / 2, 0), 0x3fae5a, M(x + R(-25, 25), y, z, 0, 0, R(-0.25, 0.25))));
-      }
-    }
-  }
-  // Rock spires rising from the floor behind the play area: mid-distance shapes that slide past as you swim.
-  for (let i = 0, n = Math.round((spot.spires ?? 14) * WIDE); i < n; i++) {
-    const x = across(i, n, 200, R), z = R(-3100, -1700);
-    let y = floorAt(x, z, base), r = R(110, 180);
-    for (let k = 0, n = 3 + Math.floor(rand() * 4); k < n; k++, r *= R(0.72, 0.88)) {
-      geos.push(colored(new THREE.DodecahedronGeometry(1, 0), k % 2 ? 0x7d93a0 : 0x6a8290, M(x + R(-40, 40), y + r * 0.7, z + R(-30, 30), R(0, 3), R(0, 3), R(0, 3), r, r * 1.2, r)));
-      y += r * 1.5;
-    }
-    if (rand() < 0.6) geos.push(colored(new THREE.IcosahedronGeometry(1, 1), CORAL[Math.floor(rand() * CORAL.length)], M(x, y + 10, z, 0, 0, 0, r * 0.9, r * 0.5, r * 0.9)));
-  }
-  landmark(spot.landmark, geos, R, base, rand, CORAL);
-  const circles = obstacles(geos, R, rand, CORAL, clear, group);
-  const props = new THREE.Mesh(mergeGeometries(geos), caustics(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8, side: THREE.DoubleSide }), 0.4));
-  group.add(props);
-  const kelp = kelpForest(zone, spot, R, base, rand);
-  if (kelp) group.add(kelp);
-
-  // Light rays from the surface: faint additive cones that sway.
-  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
-  const rays = [];
-  for (let i = 0, n = Math.round((spot.rays ?? 9) * WIDE); i < n; i++) {
-    const ray = new THREE.Mesh(new THREE.CylinderGeometry(30, 260, 3600, 12, 1, true).translate(0, -1800, 0), rayMat);
-    ray.position.set(across(i, n, 200, R), WORLD.y + 100, R(-1400, -300));
-    ray.userData.phase = rand() * 6;
-    rays.push(ray);
-    group.add(ray);
-  }
-
-  // Bubbles drifting up around the camera.
-  const N = 240, bp = new Float32Array(N * 3), speeds = new Float32Array(N);
-  for (let i = 0; i < N; i++) { bp[i * 3] = R(-1600, 1600); bp[i * 3 + 1] = R(-1600, 1600); bp[i * 3 + 2] = R(-900, 300); speeds[i] = R(40, 120); }
-  const bgeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(bp, 3));
-  const bubbles = new THREE.Points(bgeo, new THREE.PointsMaterial({ map: bubbleTexture(), size: 14, transparent: true, opacity: 0.6, depthWrite: false }));
-  group.add(bubbles);
-
-  // Marine snow: soft specks drifting down between the play area and the camera, so the water itself has depth.
-  const S = 170, sp = new Float32Array(S * 3);
-  for (let i = 0; i < S; i++) { sp[i * 3] = R(-1600, 1600); sp[i * 3 + 1] = R(-1600, 1600); sp[i * 3 + 2] = R(150, 900); }
-  const sgeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(sp, 3));
-  group.add(new THREE.Points(sgeo, new THREE.PointsMaterial({ map: dotTexture(), size: 11, color: 0xeef8ff, transparent: true, opacity: 0.55, depthWrite: false })));
-
-  let t = 0;
-  return {
-    group,
-    circles,
-    update(dt, cam) {
-      t += dt;
-      for (let i = 0; i < S; i++) {
-        const j = i * 3;
-        sp[j + 1] -= (10 + (i % 7) * 3) * dt;
-        sp[j] += Math.sin(t * 0.4 + i) * 6 * dt;
-        if (sp[j + 1] < cam.position.y - 1600) sp[j + 1] += 3200;
-        if (sp[j + 1] > cam.position.y + 1600) sp[j + 1] -= 3200;
-        if (sp[j] > cam.position.x + 1600) sp[j] -= 3200;
-        if (sp[j] < cam.position.x - 1600) sp[j] += 3200;
-      }
-      sgeo.attributes.position.needsUpdate = true;
-      for (const r of rays) r.rotation.z = Math.sin(t * 0.25 + r.userData.phase) * 0.12;
-      for (let i = 0; i < N; i++) {
-        const j = i * 3;
-        bp[j + 1] += speeds[i] * dt;
-        bp[j] += Math.sin(t * 2 + i) * 8 * dt;
-        if (bp[j + 1] > cam.position.y + 1600) bp[j + 1] -= 3200;
-        if (bp[j + 1] < cam.position.y - 1600) bp[j + 1] += 3200;
-        if (bp[j] > cam.position.x + 1600) bp[j] -= 3200;
-        if (bp[j] < cam.position.x - 1600) bp[j] += 3200;
-      }
-      bgeo.attributes.position.needsUpdate = true;
-    },
-    dispose() {
-      scene.remove(group);
-      group.traverse(o => { o.geometry?.dispose(); });
-    },
-  };
-}
-
-let bubbleTex;
-export function bubbleTexture() {
-  if (bubbleTex) return bubbleTex;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 32;
-  const g = cv.getContext('2d');
-  g.strokeStyle = 'rgba(255,255,255,0.95)';
-  g.lineWidth = 3;
-  g.beginPath(); g.arc(16, 16, 12, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.35)';
-  g.beginPath(); g.arc(12, 11, 4, 0, Math.PI * 2); g.fill();
-  bubbleTex = new THREE.CanvasTexture(cv);
-  bubbleTex.colorSpace = THREE.SRGBColorSpace; // canvas colours are sRGB, or they come out washed out
-  return bubbleTex;
-}
-
-let dotTex;
-function dotTexture() {
-  if (dotTex) return dotTex;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 32;
-  const g = cv.getContext('2d'), grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.4, 'rgba(255,255,255,0.5)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 32, 32);
-  dotTex = new THREE.CanvasTexture(cv);
-  dotTex.colorSpace = THREE.SRGBColorSpace;
-  return dotTex;
-}
-
-// A round badge with a symbol on it, always drawn on top: the red "!" over a hunter that starts chasing you, and the
-// symbols inside power-up bubbles. One material per badge, shared.
-const badgeMats = new Map();
-export function makeBadge(text, color, size = 54) {
+// ---------- Badges, bubbles and marks ----------
+const badges = new Map();
+function badgeImage(text, color) {
   const key = `${text}/${color}`;
-  if (!badgeMats.has(key)) {
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 64;
-    const g = cv.getContext('2d');
-    g.fillStyle = color; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 32, 35);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    badgeMats.set(key, new THREE.SpriteMaterial({ map: tex, depthTest: false, fog: false }));
+  if (!badges.has(key)) {
+    const c = canvas(96, 96), g = c.getContext('2d');
+    disc(g, 48, 48, 44, color);
+    g.lineWidth = 6;
+    g.strokeStyle = '#fff';
+    g.beginPath(); g.arc(48, 48, 41, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#fff';
+    g.font = 'bold 56px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, 48, 52);
+    badges.set(key, c);
   }
-  const s = new THREE.Sprite(badgeMats.get(key));
-  s.scale.setScalar(size);
-  s.renderOrder = 10;
-  return s;
+  return badges.get(key);
+}
+// Draws an upright picture inside a y-up world.
+const stamp = (g, img, x, y, w, h = w) => {
+  g.save();
+  g.translate(x, y);
+  g.scale(1, -1);
+  g.drawImage(img, -w / 2, -h / 2, w, h);
+  g.restore();
+};
+// A round badge with a symbol on it, always on top: the "!" over a hunter that starts chasing, power-up symbols.
+export function makeBadge(text, color, size = 54) {
+  const img = badgeImage(text, color), n = new Node(g => stamp(g, img, 0, 0, 1), 60);
+  n.scale.setScalar(size);
+  return n;
 }
 export const makeWarn = () => makeBadge('!', '#ff3b3b');
 
+// A rising bubble (effects and scenery).
+let bubble;
+export function bubbleImage() {
+  if (bubble) return bubble;
+  bubble = canvas(48, 48);
+  const g = bubble.getContext('2d');
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.lineWidth = 3.5;
+  g.fillStyle = 'rgba(220,248,255,0.22)';
+  g.beginPath(); g.arc(24, 24, 20, 0, Math.PI * 2); g.fill(); g.stroke();
+  disc(g, 17, 16, 5, 'rgba(255,255,255,0.9)');
+  return bubble;
+}
+
 // ---------- Oysters and power-ups ----------
-// An oyster at width 1, sitting on its flat bottom: a ridged bottom shell, a pink inside, a pearl, and a lid on a
-// hinge at the back (lid.rotation.x below 0 opens it towards the camera). The pearl is white or black.
-const oysterGeo = {};
-const shellMat = caustics(new THREE.MeshStandardMaterial({ color: 0x8f8597, roughness: 0.85, flatShading: true }), 0.4);
-const insideMat = new THREE.MeshStandardMaterial({ color: 0xffc7d6, roughness: 0.4, flatShading: true, side: THREE.DoubleSide });
-const pearlMats = {
-  white: new THREE.MeshStandardMaterial({ color: 0xfdfbff, roughness: 0.12, metalness: 0.25, emissive: 0x5a5a6a }),
-  black: new THREE.MeshStandardMaterial({ color: 0x2a2433, roughness: 0.1, metalness: 0.7, emissive: 0x2a1a44 }),
-};
+function shell(g, fill) { // a ridged half shell, flat side down (y up), width 1
+  g.beginPath();
+  g.moveTo(-0.5, 0);
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI - (i + 0.5) * Math.PI / 6, b = Math.PI - (i + 1) * Math.PI / 6;
+    g.quadraticCurveTo(Math.cos(a) * 0.57, Math.sin(a) * 0.34, Math.cos(b) * 0.5, Math.sin(b) * 0.28);
+  }
+  g.closePath();
+  ink(g, fill, 0.022);
+  g.strokeStyle = css(OUTLINE, 0.3);
+  g.lineWidth = 0.012;
+  for (let i = 1; i < 6; i++) {
+    const a = Math.PI - i * Math.PI / 6;
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * 0.46, Math.sin(a) * 0.26); g.stroke();
+  }
+}
 export function makeOyster() {
-  oysterGeo.half ??= new THREE.SphereGeometry(0.5, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.32, 0.8); // a dome
-  oysterGeo.inside ??= new THREE.CircleGeometry(0.47, 14).rotateX(-Math.PI / 2).scale(1, 1, 0.78);
-  oysterGeo.pearl ??= new THREE.SphereGeometry(0.1, 14, 10);
-  const root = new THREE.Group(), bottom = new THREE.Mesh(oysterGeo.half, shellMat);
-  bottom.rotation.x = Math.PI; // upside down: the bottom shell's dome points down
-  bottom.position.y = 0.16;
-  const inside = new THREE.Mesh(oysterGeo.inside, insideMat);
-  inside.position.y = 0.165;
-  const hinge = new THREE.Group(), lid = new THREE.Mesh(oysterGeo.half, shellMat);
-  hinge.position.set(0, 0.16, -0.4);
-  lid.position.z = 0.4;
-  hinge.add(lid);
-  const pearl = new THREE.Mesh(oysterGeo.pearl, pearlMats.white);
-  pearl.position.set(0, 0.25, 0.05);
-  root.add(bottom, inside, hinge, pearl);
-  return { root, hinge, pearl, setBlack: black => { pearl.material = black ? pearlMats.black : pearlMats.white; } };
-}
-
-// A power-up: a see-through bubble with its symbol inside.
-const pickupBubble = new THREE.SphereGeometry(1, 16, 12);
-const pickupMat = new THREE.MeshStandardMaterial({ color: 0xdff8ff, transparent: true, opacity: 0.3, roughness: 0.05, metalness: 0.1, depthWrite: false });
-export function makePickup(kind) {
-  const root = new THREE.Group(), k = PICKUPS.kinds[kind];
-  const bubble = new THREE.Mesh(pickupBubble, pickupMat);
-  bubble.scale.setScalar(48);
-  root.add(bubble, makeBadge(k.symbol, k.color, 60));
-  return root;
-}
-
-// ---------- Wreckage, shards and the portal ----------
-// A wrecked boat on the play plane, built around x = 0 on the floor: a hull broken in two (leaning halves with a gap
-// between them where the shard hides), a mast fallen across the top, and crates. Returns the mesh, its collision
-// circles, where the shard sits and the openings an eel could hide in (all relative to x = 0).
-const woodMat = caustics(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }), 0.35);
-export function makeWreck(rand) {
-  const R = (a, b) => a + rand() * (b - a), geos = [], circles = [], floor = -WORLD.y - 20;
-  // A plank-built box, tilted, plus circles along its length.
-  const hull = (cx, cy, len, h, tilt, color) => {
-    const m = M(cx, cy, 0, 0, 0, tilt);
-    geos.push(colored(new THREE.BoxGeometry(len, h, 200), color, m));
-    for (let k = 0; k < 4; k++) geos.push(colored(new THREE.BoxGeometry(len * 1.01, 10, 204), 0x3a2a1c, m.clone().multiply(M(0, -h / 2 + (k + 0.5) * h / 4, 0))));
-    const n = Math.ceil(len / (h * 0.75));
-    for (let k = 0; k < n; k++) {
-      const t = -len / 2 + h / 2 + k * (len - h) / Math.max(1, n - 1);
-      circles.push({ x: cx + Math.cos(tilt) * t, y: cy + Math.sin(tilt) * t, r: h * 0.55 });
+  const hinge = { rotation: { x: 0 } }, pearl = { visible: true, black: false };
+  const root = new Node(g => {
+    const open = Math.max(0, Math.min(1, -hinge.rotation.x / 0.95));
+    g.translate(0, 0.17);
+    g.save(); g.scale(1, -0.62); shell(g, css(0x8c7f9a)); g.restore(); // the bottom shell
+    if (open > 0.03) { // the pink inside
+      g.beginPath(); g.ellipse(0, 0.02, 0.44, 0.02 + open * 0.07, 0, 0, Math.PI * 2);
+      ink(g, css(0xff9fbc), 0.012);
     }
-  };
-  hull(-470, floor + 150, 680, 230, 0.22, 0x6b5038);
-  hull(450, floor + 165, 620, 240, -0.3, 0x5e4630);
-  // The fallen mast across the gap, high enough to swim under.
-  const mx0 = -560, my0 = floor + 520, mx1 = 560, my1 = floor + 400, ml = Math.hypot(mx1 - mx0, my1 - my0), ma = Math.atan2(my1 - my0, mx1 - mx0);
-  geos.push(colored(new THREE.CylinderGeometry(24, 30, ml, 7).rotateZ(Math.PI / 2), 0x4a3726, M((mx0 + mx1) / 2, (my0 + my1) / 2, 0, 0, 0, ma)));
-  for (let k = 0; k <= 12; k++) circles.push({ x: mx0 + (mx1 - mx0) * k / 12, y: my0 + (my1 - my0) * k / 12, r: 40 });
-  // Crates scattered on the floor either side.
-  for (const x of [-980 + R(-60, 60), 920 + R(-60, 60), -1130 + R(-40, 40)]) {
-    const s = R(90, 130);
-    geos.push(colored(new THREE.BoxGeometry(s, s, s), 0x8a6a44, M(x, floor + s / 2, 0, 0, R(0, 1), R(-0.2, 0.2))));
-    circles.push({ x, y: floor + s / 2, r: s * 0.62 });
-  }
-  const mesh = new THREE.Mesh(mergeGeometries(geos), woodMat);
-  return { mesh, circles, shard: { x: 0, y: floor + 95 }, holes: [{ x: -470, y: floor + 150, dir: -1 }, { x: 0, y: floor + 95, dir: 1 }, { x: 450, y: floor + 165, dir: 1 }] };
+    if (pearl.visible && open > 0.1) {
+      const p = g.createRadialGradient(-0.035, 0.12, 0.005, 0, 0.09, 0.11);
+      p.addColorStop(0, '#ffffff');
+      p.addColorStop(0.5, pearl.black ? '#59456e' : '#f1eaf6');
+      p.addColorStop(1, pearl.black ? '#1b1326' : '#b7a9c6');
+      disc(g, 0, 0.09, 0.11, p);
+    }
+    g.save(); // the lid tips up from the back
+    g.translate(-0.47, 0.02);
+    g.rotate(open * 0.85);
+    g.translate(0.47, 0);
+    shell(g, css(0xa99bb8));
+    g.restore();
+  }, 12);
+  return { root, hinge, pearl, setBlack: black => { pearl.black = black; } };
 }
 
-// A lair apex's home: a rock mound on the floor around x = 0 with three dark holes (left, right and on top) it
-// strikes out of. Returns the mesh, collision circles (the mound), and the holes (dir: the side it strikes towards;
-// 0 = towards you).
-const lairMat = caustics(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }), 0.35);
-const holeMat = new THREE.MeshBasicMaterial({ color: 0x050a0d });
-export function makeLair(rand) {
-  const R = (a, b) => a + rand() * (b - a), floor = -WORLD.y - 20, geos = [];
-  const circles = [{ x: 0, y: floor + 260, r: 380 }, { x: -330, y: floor + 150, r: 240 }, { x: 330, y: floor + 170, r: 240 }, { x: 0, y: floor + 560, r: 230 }];
-  for (const c of circles) for (let k = 0; k < 7; k++) { // lumpy rock filling each circle
-    const a = R(0, Math.PI * 2), d = R(0, c.r * 0.45), r = c.r * R(0.55, 0.8);
-    geos.push(colored(new THREE.DodecahedronGeometry(1, 0), k % 2 ? 0x56616b : 0x4a545d, M(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, R(-60, 60), R(0, 3), R(0, 3), R(0, 3), r, r, r * 0.85)));
-  }
-  for (let k = 0; k < 6; k++) geos.push(colored(new THREE.ConeGeometry(10, R(120, 260), 4).translate(0, 100, 0), 0x3f7a4a, M(R(-500, 500), floor + R(0, 80), R(80, 200), 0, 0, R(-0.3, 0.3))));
-  const holes = [{ x: -560, y: floor + 170, dir: -1 }, { x: 560, y: floor + 190, dir: 1 }, { x: 0, y: floor + 790, dir: 0 }];
-  const mesh = new THREE.Group();
-  mesh.add(new THREE.Mesh(mergeGeometries(geos), lairMat));
-  for (const h of holes) { // a dark cave mouth on the rock's face, turned the way the eel comes out
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), holeMat);
-    m.scale.set(70, 80, 170);
-    m.position.set(h.x * 0.93, h.y - (h.dir ? 0 : 25), 40);
-    mesh.add(m);
-  }
-  return { mesh, circles, holes };
+// A power-up: a bubble with its symbol inside.
+export function makePickup(kind) {
+  const k = PICKUPS.kinds[kind], img = badgeImage(k.symbol, k.color);
+  return new Node(g => {
+    stamp(g, bubbleImage(), 0, 0, 124);
+    stamp(g, img, 0, 0, 62);
+  }, 55);
 }
 
+// ---------- Shards and the portal ----------
 // A glowing crystal shard, and a sparkle that shows where it is once you're close.
-const shardMat = new THREE.MeshStandardMaterial({ color: 0x9ef0ff, emissive: 0x3fc8ff, emissiveIntensity: 1.2, roughness: 0.15, metalness: 0.3, flatShading: true });
 export function makeShard() {
-  const root = new THREE.Group(), gem = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), shardMat);
-  gem.scale.set(26, 52, 26);
-  const glint = makeBadge('✦', '#3fc8ff', 70);
-  glint.position.y = 90;
-  root.add(gem, glint);
+  const gem = { rotation: { y: 0 } };
+  const root = new Node(g => {
+    const w = 30 * Math.max(0.35, Math.abs(Math.cos(gem.rotation.y)));
+    const glow = g.createRadialGradient(0, 0, 4, 0, 0, 96);
+    glow.addColorStop(0, 'rgba(150,240,255,0.7)');
+    glow.addColorStop(1, 'rgba(150,240,255,0)');
+    disc(g, 0, 0, 96, glow);
+    path(g, [[0, 58], [w, 8], [0, -58], [-w, 8]]);
+    ink(g, '#7fe6ff', 6, '#0d6c98');
+    path(g, [[0, 58], [0, 2], [-w, 8]]);
+    g.fillStyle = '#e4fbff';
+    g.fill();
+  }, 14);
+  const glint = makeBadge('✦', '#2bb8ef', 70);
+  glint.position.y = 118;
+  root.add(glint);
   return { root, gem, glint };
 }
-
-// The portal: a glowing ring with a swirling disc inside, and the orb (the five shards made whole) at its heart.
-const portalMat = new THREE.MeshStandardMaterial({ color: 0xc58bff, emissive: 0x8a3fff, emissiveIntensity: 1.4, roughness: 0.3, flatShading: true });
-const swirlMat = new THREE.MeshBasicMaterial({ color: 0x6a2fd0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+// The portal: a glowing ring with a swirl inside, and the orb (the five shards made whole) at its heart. Size 1.
 export function makePortal() {
-  const root = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 28), portalMat);
-  const swirl = new THREE.Mesh(new THREE.CircleGeometry(0.95, 6), swirlMat), orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), shardMat);
-  root.add(ring, swirl, orb);
+  const swirl = { rotation: { z: 0 } }, orb = { scale: { x: 1, setScalar(v) { this.x = v; } } };
+  const root = new Node(g => {
+    const glow = g.createRadialGradient(0, 0, 0.6, 0, 0, 1.7);
+    glow.addColorStop(0, 'rgba(170,90,255,0.65)');
+    glow.addColorStop(1, 'rgba(170,90,255,0)');
+    disc(g, 0, 0, 1.7, glow);
+    disc(g, 0, 0, 1, '#3a1680');
+    g.save();
+    g.rotate(swirl.rotation.z);
+    g.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      g.rotate(Math.PI / 3);
+      g.strokeStyle = i % 2 ? '#b77bff' : '#7a45e0';
+      g.lineWidth = 0.15;
+      g.beginPath(); g.moveTo(0.1, 0); g.quadraticCurveTo(0.65, 0.1, 0.62, 0.66); g.stroke();
+    }
+    g.restore();
+    g.lineWidth = 0.2; g.strokeStyle = '#d9a8ff';
+    g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 0.06; g.strokeStyle = '#fff';
+    g.beginPath(); g.arc(0, 0, 1.07, 0, Math.PI * 2); g.stroke();
+    const r = 0.24 * orb.scale.x, o = g.createRadialGradient(-r * 0.3, r * 0.3, 0.01, 0, 0, r);
+    o.addColorStop(0, '#fff'); o.addColorStop(1, '#4fd0ff');
+    disc(g, 0, 0, r, o);
+  }, 16);
   return { root, swirl, orb };
 }
 
 // ---------- Power-up indicators ----------
-// Worn by a fish (in its own size units, so they grow with it): a see-through bubble for a shield, a blue glow for
-// Rush, a purple glow on a shrunk fish, and sparks over a stunned one.
-const auraGeo = new THREE.SphereGeometry(1, 16, 12);
-const auraMats = {
-  shield: new THREE.MeshStandardMaterial({ color: 0xbff4ff, emissive: 0x2a8fb0, transparent: true, opacity: 0.28, roughness: 0.05, depthWrite: false }),
-  shrink: new THREE.MeshBasicMaterial({ color: 0xb36bff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }),
+// Worn by a fish (in its own size units, so they grow with it): a bubble for a shield, a blue glow for Rush,
+// a purple glow on a shrunk fish, and sparks over a stunned one.
+const glowNode = (color, rx, ry, order) => {
+  const n = new Node(g => {
+    g.scale(rx, ry);
+    const grad = g.createRadialGradient(0, 0, 0.3, 0, 0, 1);
+    grad.addColorStop(0, css(color, 0.1));
+    grad.addColorStop(0.75, css(color, 0.9));
+    grad.addColorStop(1, css(color, 0));
+    g.globalAlpha = n.material.opacity;
+    disc(g, 0, 0, 1, grad);
+  }, order);
+  n.material = { opacity: 0.6 };
+  n.visible = false;
+  return n;
 };
 export function makeAura() {
-  const group = new THREE.Group();
-  const shield = new THREE.Mesh(auraGeo, auraMats.shield);
-  shield.scale.set(0.66, 0.42, 0.42);
-  const rush = new THREE.Mesh(auraGeo, new THREE.MeshBasicMaterial({ color: 0x3fc8ff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
-  rush.scale.set(0.62, 0.3, 0.3);
-  const shrink = new THREE.Mesh(auraGeo, auraMats.shrink);
-  shrink.scale.set(0.58, 0.32, 0.32);
-  const spark = makeBadge('✦', '#ffb000', 1);
-  spark.scale.setScalar(0.35);
+  const group = new Node(null, 45);
+  const shield = new Node(g => {
+    g.fillStyle = 'rgba(190,244,255,0.16)';
+    g.strokeStyle = 'rgba(220,250,255,0.85)';
+    g.lineWidth = 0.025;
+    g.beginPath(); g.ellipse(0, 0, 0.68, 0.44, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.beginPath(); g.ellipse(0, 0, 0.56, 0.34, 0, 1.9, 2.7); g.stroke();
+  });
+  shield.visible = false;
+  const rush = glowNode(0x3fc8ff, 0.72, 0.36), shrink = glowNode(0xb36bff, 0.66, 0.38);
+  const spark = makeBadge('✦', '#ffb000', 0.3);
   spark.position.y = 0.42;
-  for (const m of [shield, rush, shrink, spark]) { m.visible = false; m.renderOrder = 3; }
+  spark.visible = false;
   group.add(shield, rush, shrink, spark);
   return { group, shield, rush, shrink, spark };
 }
-// A flat ring on the play plane (radius 1), for Shock's jolt and Shrink's wave; the game grows and fades it.
-const ringGeo = new THREE.RingGeometry(0.92, 1, 48);
+// A ring on the play plane (radius 1), for Shock's jolt and Shrink's wave; the game grows and fades it.
 export function makeRing(color) {
-  return new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  const n = new Node(g => {
+    g.globalAlpha = n.material.opacity;
+    g.strokeStyle = css(color);
+    g.lineWidth = 0.06;
+    g.beginPath(); g.arc(0, 0, 0.95, 0, Math.PI * 2); g.stroke();
+  }, 50);
+  n.material = { opacity: 0.8 };
+  return n;
 }
 // A gold crown, worn above the online match's leader (size 1; the game scales it).
 export function makeCrown() {
-  const g = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xffd23b, emissive: 0x6a4a00, metalness: 0.7, roughness: 0.3, flatShading: true });
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.45, 0.35, 10, 1, true), gold));
-  for (let k = 0; k < 5; k++) {
-    const a = k / 5 * Math.PI * 2, tip = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.4, 4), gold);
-    tip.position.set(Math.cos(a) * 0.45, 0.35, Math.sin(a) * 0.45);
-    g.add(tip);
-  }
-  return g;
+  return new Node(g => {
+    path(g, [[-0.55, -0.2], [-0.62, 0.42], [-0.3, 0.14], [0, 0.55], [0.3, 0.14], [0.62, 0.42], [0.55, -0.2]]);
+    ink(g, '#ffd23b', 0.06, '#8a5a00');
+    for (const [x, y] of [[-0.62, 0.45], [0, 0.6], [0.62, 0.45]]) disc(g, x, y, 0.09, '#ff5a7a');
+  }, 62);
 }
-// A name tag over another player's fish: a sprite with their name and size, redrawn when either changes.
+// A name tag over another player's fish: their name and size, redrawn when either changes. Scale sets its size.
 export function makeTag() {
-  const cv = document.createElement('canvas');
-  cv.width = 256; cv.height = 64;
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, fog: false, transparent: true }));
-  s.renderOrder = 11;
+  const cv = canvas(256, 64);
+  const n = new Node(g => stamp(g, cv, 0, 0, 1), 65);
   let last = '';
-  s.userData.set = (name, size, color = '#ffffff') => {
-    const key = `${name}/${size}/${color}`;
-    if (key === last) return;
-    last = key;
-    const g = cv.getContext('2d');
-    g.clearRect(0, 0, 256, 64);
-    g.font = 'bold 26px Nunito, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    const text = `${name} · ${size}`, w = Math.min(250, g.measureText(text).width + 24);
-    g.fillStyle = 'rgba(8,30,45,0.6)';
-    g.beginPath(); g.roundRect(128 - w / 2, 12, w, 40, 20); g.fill();
-    g.fillStyle = color;
-    g.fillText(text, 128, 33, 230);
-    tex.needsUpdate = true;
+  n.userData = {
+    set(name, size, color = '#ffffff') {
+      const key = `${name}/${size}/${color}`;
+      if (key === last) return;
+      last = key;
+      const g = cv.getContext('2d');
+      g.clearRect(0, 0, 256, 64);
+      g.font = 'bold 26px Nunito, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const text = `${name} · ${size}`, w = Math.min(250, g.measureText(text).width + 24);
+      g.fillStyle = 'rgba(8,30,45,0.6)';
+      g.beginPath(); g.roundRect(128 - w / 2, 12, w, 40, 20); g.fill();
+      g.fillStyle = color;
+      g.fillText(text, 128, 33, 230);
+    },
   };
-  return s;
+  return n;
 }

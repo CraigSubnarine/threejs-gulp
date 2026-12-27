@@ -1,4 +1,4 @@
-// Gulp! menus, saves, sound and input. The menus are plain HTML on top of the 3D canvas. Plain script, loaded
+// Gulp! menus, saves, sound and input. The menus are plain HTML on top of the game canvas. Plain script, loaded
 // before the game module; the game sets window.game when it's ready.
 
 // Settings and best scores are saved in this browser. Private windows can block storage, so every access is guarded.

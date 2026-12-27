@@ -17,7 +17,7 @@ const BOT_PREFIX = 'bot-';
 const ui = () => window.pvpUi;
 
 export function createPvp(api) {
-  const { THREE, G, P, scene, camera } = api;
+  const { Node, Vec3, G, P, scene, camera } = api;
   const me = { id: newId(), name: 'Player', cls: 'shark' };
   let room = null, lobby = null, M = null;
 
@@ -151,7 +151,7 @@ export function createPvp(api) {
     const crown = makeCrown();
     crown.visible = false;
     scene.add(crown);
-    const v3 = new THREE.Vector3();
+    const v3 = new Vec3();
     for (const p of msg.players) {
       const e = { id: p.id, name: p.name, cls: p.cls, bot: !!p.bot, x: p.x, y: p.y, tx: p.x, ty: p.y, vx: 0, vy: 0, tier: 1, len: fishLen(1), face: 1, phase: 0, alive: true, out: false, outAt: 0,
         score: 0, eats: 0, shields: 0, power: null, safe: PVP.countdown + 1, boost: 0, ghost: 0, obj: null, tag: null, aura: null, sx: p.x, sy: p.y };
@@ -399,7 +399,7 @@ export function createPvp(api) {
         if (m.$ === 'feed') return addFeed(m.text);
         if (m.$ === 'picked') {
           const p = G.pickups.find(k => k.id === m.id);
-          if (m.by === me.id) api.takePickup(p ?? { id: m.id, kind: m.kind, obj: new THREE.Group() });
+          if (m.by === me.id) api.takePickup(p ?? { id: m.id, kind: m.kind, obj: new Node() });
           else if (p) api.removePickup(p);
           if (m.kind === 'shock' || m.kind === 'shrink') api.ring(m.x, m.y, m.kind === 'shock' ? PICKUPS.kinds.shock.range : 700, m.kind === 'shock' ? 0xffd23b : 0xb36bff);
           return;

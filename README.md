@@ -1,8 +1,8 @@
 # threejs-gulp
 
-**Gulp!**: a fish-eat-fish game in three.js. You're a small fish: eat smaller fish to grow, and stay away from bigger ones. It has a 3D look with 2D gameplay: low-poly fish built in code, real lighting and underwater fog, and you swim on a flat side-view plane.
+**Gulp!**: a fish-eat-fish game on a plain 2D canvas (it started out in three.js; the repo keeps the old name so the link doesn't change). You're a small fish: eat smaller fish to grow, and stay away from bigger ones. You swim side-on through a layered sea: illustrated fish drawn in code, outlined play-plane rocks and wrecks, and a reef behind that fades into the water.
 
-No build step: three.js loads from a CDN through an import map, every fish and coral is built from simple 3D shapes in code, and the sounds are synthesized, with a few real hit sounds in `assets/sound` (Kenney, CC0).
+No build step and no game engine: every fish and coral is drawn in code, and the sounds are synthesized, with a few real hit sounds in `assets/sound` (Kenney, CC0).
 
 - **Play:** https://craigsubnarine.github.io/threejs-gulp/
 - **Repo:** https://github.com/CraigSubnarine/threejs-gulp
@@ -83,7 +83,7 @@ No build step: three.js loads from a CDN through an import map, every fish and c
   4. Urchin Barren: purple urchins everywhere.
   5. The Deep Stand: ancient thick kelp trunks.
 
-  The kelp itself sways in the vertex shader, so a whole forest is one draw call. Its fish, smallest first:
+  The kelp sways slice by slice. Its fish, smallest first:
 
   | Ranks | Species |
   |---|---|
@@ -170,7 +170,7 @@ No build step: three.js loads from a CDN through an import map, every fish and c
 - `index.html`: the page, the import map, the menus and the HUD (all HTML/CSS).
 - `js/data.js`: the world size, tiers, growth, score and the zones with their fish.
 - `js/rules.js`: who eats whom, growth, score and the seeded spawner. Plain JS, tested in Node.
-- `js/art.js`: fish, coral, rocks, light rays and bubbles, all built from three.js shapes.
+- `js/art.js` (module): the fish, items and badges, painted into sprites; the swimming bend.
 - `js/ui.js`: saves, sound, menus and input (the floating joystick, mouse, keys).
 - `js/arcade.js`: Google sign-in, leaderboards and cloud saves through the Arcade's shared Supabase backend. The same file goes in every game (see `GameDev/CLAUDE.md`).
 - `js/game.js`: the scene, camera, game loop, player, fish behaviour, collisions and HUD.
@@ -196,17 +196,11 @@ No build step: three.js loads from a CDN through an import map, every fish and c
   - getting eaten and the game over screen
   - a bot that clears the reef
 
-  WebGL runs in software (SwiftShader). Screenshots go to `playtest-output/` (git-ignored). See `GameDev/CLAUDE.md` for the `NODE_PATH` on this PC.
+  Screenshots go to `playtest-output/` (git-ignored). See `GameDev/CLAUDE.md` for the `NODE_PATH` on this PC.
 
 ## What I learned
 
-- **three.js with no build step:** an import map points `three` at the CDN. Plain scripts (data, rules, ui) load first and share globals, then the game loads as a module, which can still see those globals.
-- **Low-poly fish from shapes:** a sphere stretched along x for the body (coloured belly to back with vertex colours), a flat extruded tail on a pivot that wags, fins, and sphere eyes. Build each species' geometry once and share it between every fish.
-- **Side view in 3D:** everything plays on the z = 0 plane. Scenery sits behind it (z < 0), so the perspective camera gives parallax for free, and fog hides the far edge. Turning the fish slightly towards the camera shows off the 3D.
+- **No build step:** plain scripts (data, rules, ui) load first and share globals, then the game loads as a module, which can still see those globals.
+- **Fish as sprites that bend:** each species is painted once into a canvas; drawing it in thin slices, each shifted on a travelling sine wave that grows towards the tail, makes it swim.
+- **A side view in 2D:** depth is just a scale factor per layer: things further back are smaller, slide more slowly and are mixed with more of the water's colour. Only what you can bump into gets an outline. When the game was 3D, scenery, fish and rocks all competed for attention.
 - **Growing = pulling the camera back:** the camera's distance sets how much of the plane you see (`viewHeight / 2 / tan(fov / 2)`).
-- **Making a side view look 3D** (all cheap enough for phones):
-  - **The camera tilts** down 22° and swings a few degrees as you swim, so you see the fish's backs, the floor recedes and the parallax always shows. The area on screen is then a trapezoid: four corner rays against z = 0 give the box used for spawning and despawning.
-  - **The fish swim:** the body swings against the tail, and they bank into turns.
-  - **Caustics:** a few lines of shader added to the standard material (`onBeforeCompile`).
-  - **Depth layers:** rock spires in the middle distance and marine snow between you and the camera.
-  - Tuning lives in `CAMERA` in `data.js`.

@@ -17,10 +17,9 @@ const OBSTACLES = { count: 13, clear: 1400 }; // arches have cracked doors at th
 const VIEW_H = [0, 1200, 1500, 1850, 2250, 2700]; // how much of the plane the camera shows (height) at your tier 1, 2, 3 (4, 5: PvP) (× the Zoom setting)
 // The Zoom setting: how much further out (or closer) the camera sits than normal.
 const ZOOM = { close: 0.85, normal: 1, far: 1.2 };
-// tilt: degrees the camera looks down on the sea; sway: degrees it swings round as you swim sideways;
-// lead: seconds of your movement it looks ahead.
+// lead: seconds of your movement the camera looks ahead.
 // widen: how far it pulls back between levels, × the tier-3 view (then the new level eases out the rest of the way).
-const CAMERA = { tilt: 22, sway: 8, lead: 0.25, widen: 1.2 };
+const CAMERA = { lead: 0.25, widen: 1.2 };
 const LEVEL_SCALE = 200 / 70;                                // a full-grown you (200) is a tier-1 fish (70) one level on
 const fishLen = tier => 70 * LEVEL_SCALE ** ((tier - 1) / 2); // tier -1: 24, 0: 41, 1: 70, 2: 118, 3: 200, 4: 338
 const RANKS_PER_LEVEL = 2;
@@ -290,7 +289,7 @@ const COMBOS = [
 const CLASSES = [
   { key: 'shark', name: 'Shark', desc: 'An all-rounder with a bigger bite', mods: { reach: 1.12 }, free: null, unlock: null,
     pvp: { mods: { reach: 1.08 }, desc: 'An all-rounder with a slightly bigger bite' },
-    spec: { shape: 'torpedo', body: 0x6f8494, belly: 0xf1f5f8, fin: 0x52687a, eye: 1.2, dorsal: 1.7 } },
+    spec: { shape: 'torpedo', body: 0x3f86d6, belly: 0xf4f9ff, fin: 0x2c5f9e, eye: 1.2, dorsal: 1.7 } },
   { key: 'barracuda', name: 'Barracuda', desc: '+20% speed and a quicker boost, but a smaller bite', mods: { speed: 1.2, boostRecharge: 0.8, reach: 0.85 }, free: 'fastFins',
     pvp: { mods: { speed: 1.15, boostRecharge: 0.8, reach: 0.85 }, desc: '+15% speed and a quicker boost, but a smaller bite' },
     unlock: { level: 3, text: 'Reach level 3' },

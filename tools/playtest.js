@@ -252,7 +252,7 @@ async function run(browser, name, options) {
   }
   const smash = await page.evaluate(() => {
     const g = game.G, P = __P(), c = g.circles.find(k => k.crack !== undefined), s = Math.sign(c?.x) || 1; // come at it from the start's side
-    if (!c) return { none: true, circles: g.circles.length, smashed: g.scenery.group.children.filter(m => m.isMesh && !m.visible).length, seed: g.seed, wreck: Math.round(g.wreck.x) };
+    if (!c) return { none: true, circles: g.circles.length, smashed: g.scenery.group.children.filter(m => !m.visible).length, seed: g.seed, wreck: Math.round(g.wreck.x) };
     const id = c.crack, n0 = g.circles.filter(k => k.crack === id).length;
     Object.assign(P, { x: c.x - s * 700, y: c.y, vx: 0, vy: 0 });
     for (let i = 0; i < 90; i++) game.update(1 / 60);
@@ -764,7 +764,7 @@ async function run(browser, name, options) {
   const kelp = await page.evaluate(() => {
     const g = game.G;
     return { zone: g.zone.name, spot: g.spot.name, sub: document.getElementById('bannerSub').textContent, jellyChip: !!document.querySelector('#chain .chip.sting'), chips: __chipsOk(),
-      kelp: g.scenery.group.children.some(m => m.material?.customProgramCacheKey?.() === 'kelp'), where: document.getElementById('whereName').textContent };
+      kelp: g.scenery.kelp > 0, where: document.getElementById('whereName').textContent };
   });
   check(`${name}: world 2 is the Kelp Forest, with swaying kelp and a jellyfish chip on the bar`, kelp.zone === 'Kelp Forest' && kelp.spot === 'Kelp Edge' && kelp.sub.includes('Kelp Forest') && kelp.kelp && kelp.jellyChip && kelp.chips && kelp.where.startsWith('World 2'), JSON.stringify(kelp));
   const jelly = await page.evaluate(() => {

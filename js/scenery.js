@@ -1,0 +1,689 @@
+// Gulp! scenery: each level's water, sea floor, parallax reef, landmark, rocks, wreck and lair, painted in code.
+// Depth does the work of keeping the game readable: the further back a layer is, the more it fades into the water,
+// and only things you can bump into are solid and outlined.
+import { Node, canvas, css, mix, lighten, darken } from './gfx.js';
+import { bubbleImage } from './art.js';
+
+const SPAN = WORLD.x + 300, WIDE = SPAN / 4200;
+const BASE = -WORLD.y - 50; // the sea floor on the play plane
+const OUTLINE = 0x0a1c2c;
+const TAU = Math.PI * 2;
+// k: how big and fast a layer looks against the play plane. fade: how much water is between you and it.
+const LAYERS = [{ k: 0.34, fade: 0.8 }, { k: 0.54, fade: 0.62 }, { k: 0.78, fade: 0.4 }];
+
+export const waterAt = (water, y) => mix(water.bottom, water.top, (y + WORLD.y) / (2 * WORLD.y));
+const floorY = x => BASE + 26 * Math.sin(x / 420) + 16 * Math.sin(x / 190 + 1.7);
+
+// ---------- Painting a prop into its own sprite ----------
+// Props are drawn standing on (0, 0) with y going up, w wide and h tall.
+function sprite(w, h, scale, draw) {
+  const c = canvas(w * scale, h * scale), g = c.getContext('2d');
+  g.setTransform(scale, 0, 0, -scale, c.width / 2, c.height);
+  g.lineJoin = g.lineCap = 'round';
+  draw(g);
+  return { c, w, h };
+}
+// Mixes a sprite with the water colour: things further away go hazy.
+function haze(sp, color, amount) {
+  const c = canvas(sp.c.width, sp.c.height), g = c.getContext('2d');
+  g.drawImage(sp.c, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = css(color, amount);
+  g.fillRect(0, 0, c.width, c.height);
+  return { c, w: sp.w, h: sp.h };
+}
+const blob = (g, x, y, rx, ry) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); };
+const shaded = (g, color, top, bottom = 0) => {
+  const grad = g.createLinearGradient(0, bottom, 0, top);
+  grad.addColorStop(0, css(darken(color, 0.3)));
+  grad.addColorStop(0.55, css(color));
+  grad.addColorStop(1, css(lighten(color, 0.22)));
+  return grad;
+};
+const stroke = (g, color, width) => { g.strokeStyle = css(color); g.lineWidth = width; g.stroke(); };
+
+function branchCoral(g, R, color) {
+  const grow = (x, y, angle, len, width) => {
+    const x2 = x + Math.cos(angle) * len, y2 = y + Math.sin(angle) * len;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x, (y + y2) / 2, x2, y2);
+    stroke(g, darken(color, 0.18), width * 1.3);
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x, (y + y2) / 2, x2, y2);
+    stroke(g, color, width);
+    if (width > 9) for (const d of [-0.55, 0.5]) grow(x2, y2, angle + d + R(-0.2, 0.2), len * R(0.66, 0.8), width * 0.68);
+    else { g.fillStyle = css(lighten(color, 0.45)); blob(g, x2, y2, width * 0.8, width * 0.8); g.fill(); }
+  };
+  grow(0, 0, Math.PI / 2 + R(-0.15, 0.15), R(60, 75), 22);
+}
+function brainCoral(g, R, color) {
+  g.beginPath(); g.moveTo(-100, 0); g.bezierCurveTo(-105, 120, 105, 120, 100, 0); g.closePath();
+  g.fillStyle = shaded(g, color, 95); g.fill();
+  g.save(); g.clip();
+  g.strokeStyle = css(darken(color, 0.28), 0.8); g.lineWidth = 5;
+  for (let y = 16; y < 95; y += 17) {
+    g.beginPath();
+    for (let x = -110; x <= 110; x += 12) g[x === -110 ? 'moveTo' : 'lineTo'](x, y + Math.sin(x / 11 + y) * 6);
+    g.stroke();
+  }
+  g.restore();
+}
+function tubeCoral(g, R, color) {
+  for (let i = 0; i < 6; i++) {
+    const x = -62 + i * 25 + R(-8, 8), h = R(55, 165), w = R(15, 24), lean = R(-12, 12);
+    g.beginPath(); g.moveTo(x - w / 2, 0); g.lineTo(x - w / 2 + lean, h); g.lineTo(x + w / 2 + lean, h); g.lineTo(x + w / 2, 0); g.closePath();
+    g.fillStyle = shaded(g, color, h); g.fill();
+    blob(g, x + lean, h, w / 2 + 2, 6); g.fillStyle = css(lighten(color, 0.35)); g.fill();
+    blob(g, x + lean, h, w / 2 - 4, 3); g.fillStyle = css(darken(color, 0.45)); g.fill();
+  }
+}
+function fanCoral(g, R, color) {
+  g.beginPath(); g.moveTo(0, 0);
+  for (let i = 0; i <= 12; i++) { const a = Math.PI * (0.92 - i * 0.07), r = R(105, 140); g.lineTo(Math.cos(a) * r, 18 + Math.sin(a) * r); }
+  g.closePath();
+  g.fillStyle = css(color, 0.5); g.fill();
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * (0.9 - i * 0.08);
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(Math.cos(a) * 30, 70, Math.cos(a) * 118, 18 + Math.sin(a) * 118);
+    stroke(g, color, 5);
+  }
+}
+function weed(g, R, color) {
+  for (let i = 0; i < 7; i++) {
+    const x = R(-35, 35), h = R(90, 230), bend = R(-45, 45);
+    g.beginPath(); g.moveTo(x - 8, 0); g.quadraticCurveTo(x + bend, h * 0.55, x + bend * 0.5, h); g.quadraticCurveTo(x + bend + 9, h * 0.5, x + 8, 0); g.closePath();
+    g.fillStyle = css(i % 2 ? color : lighten(color, 0.18)); g.fill();
+  }
+}
+function anemone(g, R, color) {
+  for (let i = 0; i < 17; i++) {
+    const a = Math.PI * (0.08 + i * 0.052), len = R(48, 74);
+    g.beginPath(); g.moveTo(Math.cos(a) * 22, 26);
+    g.quadraticCurveTo(Math.cos(a) * len * 0.6, 40 + Math.sin(a) * len * 0.6, Math.cos(a) * len + R(-8, 8), 26 + Math.sin(a) * len);
+    stroke(g, i % 3 ? color : lighten(color, 0.3), 9);
+  }
+  blob(g, 0, 18, 34, 22); g.fillStyle = shaded(g, darken(color, 0.15), 40); g.fill();
+}
+// A faceted boulder in a circle of radius r around (0, cy).
+function lumpy(g, R, r, cy, squash = 1) {
+  const n = 9, a0 = R(0, TAU / n);
+  const pts = Array.from({ length: n }, (_, i) => {
+    const a = a0 + i / n * TAU + R(-0.14, 0.14), m = R(0.9, 1.1);
+    return [Math.cos(a) * r * m, cy + Math.sin(a) * r * m * squash];
+  });
+  g.beginPath();
+  pts.forEach(([x, y], i) => { // straight sides with the corners knocked off
+    const [px, py] = pts[(i + n - 1) % n], [nx, ny] = pts[(i + 1) % n];
+    g[i ? 'lineTo' : 'moveTo'](x + (px - x) * 0.18, y + (py - y) * 0.18);
+    g.quadraticCurveTo(x, y, x + (nx - x) * 0.18, y + (ny - y) * 0.18);
+  });
+  g.closePath();
+  return pts;
+}
+function boulder(g, R, color, r, cy, squash, solid) {
+  const pts = lumpy(g, R, r, cy, squash);
+  const grad = g.createLinearGradient(-r * 0.5, cy + r, r * 0.4, cy - r);
+  grad.addColorStop(0, css(lighten(color, 0.2)));
+  grad.addColorStop(0.5, css(color));
+  grad.addColorStop(1, css(darken(color, 0.45)));
+  g.fillStyle = grad;
+  g.fill();
+  g.save(); g.clip();
+  for (let i = 0; i < pts.length; i++) { // facets: each side catches the light differently
+    const [x, y] = pts[i], [nx, ny] = pts[(i + 1) % pts.length], up = (y + ny) / 2 - cy;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.lineTo(nx * 0.55, cy + (ny - cy) * 0.55); g.lineTo(x * 0.55, cy + (y - cy) * 0.55); g.closePath();
+    g.fillStyle = up > 0 ? css(0xd8f4ff, 0.04 + 0.2 * Math.min(1, up / r)) : css(OUTLINE, 0.06 + 0.2 * Math.min(1, -up / r));
+    g.fill();
+  }
+  if (solid) { // moss along the top
+    g.beginPath(); g.moveTo(-r * 1.2, cy + r * 1.3);
+    for (let x = -r * 1.2; x <= r * 1.2; x += r * 0.3) g.quadraticCurveTo(x - r * 0.15, cy + r * R(0.42, 0.62), x, cy + r * R(0.62, 0.78));
+    g.lineTo(r * 1.2, cy + r * 1.3); g.closePath();
+    g.fillStyle = css(0x4fae7a, 0.75); g.fill();
+  }
+  g.restore();
+  if (solid) { lumpyStroke(g, pts, r); }
+}
+const lumpyStroke = (g, pts, r) => {
+  const n = pts.length;
+  g.beginPath();
+  pts.forEach(([x, y], i) => {
+    const [px, py] = pts[(i + n - 1) % n], [nx, ny] = pts[(i + 1) % n];
+    g[i ? 'lineTo' : 'moveTo'](x + (px - x) * 0.18, y + (py - y) * 0.18);
+    g.quadraticCurveTo(x, y, x + (nx - x) * 0.18, y + (ny - y) * 0.18);
+  });
+  g.closePath();
+  stroke(g, OUTLINE, r * 0.05);
+};
+function spire(g, R, color, cap) { // one craggy column with ledges, narrowing to the top
+  const h = R(420, 760), steps = 7, left = [], right = [];
+  for (let i = 0; i <= steps; i++) {
+    const y = h * i / steps, w = 165 - 125 * i / steps + R(-20, 20) + (i % 2 ? 38 : -14), lean = Math.sin(i * 0.9 + h) * 40;
+    left.push([lean - w, y + R(-20, 20)]);
+    right.push([lean + w * R(0.8, 1.1), y + R(-20, 20)]);
+  }
+  g.beginPath();
+  left.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, i ? y : 0));
+  right.reverse().forEach(([x, y], i) => g.lineTo(x, i === steps ? 0 : y));
+  g.closePath();
+  g.fillStyle = shaded(g, color, h);
+  g.fill();
+  g.save(); g.clip();
+  g.strokeStyle = css(darken(color, 0.35), 0.6); g.lineWidth = 12;
+  for (let y = h / steps; y < h; y += h / steps) { g.beginPath(); g.moveTo(-200, y + R(-25, 25)); g.lineTo(R(-20, 60), y + R(-30, 30)); g.stroke(); }
+  g.restore();
+  g.save(); g.translate(0, h - 20); g.scale(0.8, 0.8); branchCoral(g, R, cap); g.restore();
+}
+function kelpStrand(g, R, color, h) {
+  g.beginPath(); g.moveTo(0, 0);
+  for (let y = 0; y <= h; y += 60) g.lineTo(Math.sin(y / 150) * 16, y);
+  stroke(g, darken(color, 0.2), 17);
+  for (let y = 70; y < h; y += R(62, 88)) {
+    const side = Math.round(y / 75) % 2 ? 1 : -1, x = Math.sin(y / 150) * 16, len = R(75, 125);
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + side * len * 0.45, y + 40, x + side * len, y - R(6, 40));
+    g.quadraticCurveTo(x + side * len * 0.4, y - 12, x, y);
+    g.fillStyle = css(Math.round(y / 75) % 3 ? color : lighten(color, 0.16)); g.fill();
+    blob(g, x + side * 12, y + 4, 9, 12); g.fillStyle = css(lighten(color, 0.3)); g.fill();
+  }
+}
+function urchin(g, R, color) {
+  g.strokeStyle = css(lighten(color, 0.15)); g.lineWidth = 4;
+  for (let i = 0; i < 15; i++) {
+    const a = Math.PI * i / 14, len = R(42, 62);
+    g.beginPath(); g.moveTo(0, 20); g.lineTo(Math.cos(a) * len, 20 + Math.sin(a) * len); g.stroke();
+  }
+  blob(g, 0, 20, 26, 24); g.fillStyle = shaded(g, color, 44); g.fill();
+}
+
+// ---------- Landmarks: one big thing per level, in the middle layers ----------
+function sunkenShip(g, R) {
+  g.save(); g.translate(0, 40); g.rotate(0.09);
+  g.beginPath(); g.moveTo(-560, 210); g.quadraticCurveTo(-520, -20, -330, -40); g.lineTo(360, -40); g.quadraticCurveTo(520, 40, 650, 290); g.lineTo(380, 220); g.lineTo(-380, 190); g.closePath();
+  g.fillStyle = shaded(g, 0x6b5138, 240, -40); g.fill();
+  g.strokeStyle = css(0x34241a, 0.8); g.lineWidth = 9;
+  for (let y = 15; y < 190; y += 48) { g.beginPath(); g.moveTo(-520, y); g.lineTo(540, y + 14); g.stroke(); }
+  for (let x = -300; x <= 300; x += 150) { blob(g, x, 105, 27, 27); g.fillStyle = '#1b2a33'; g.fill(); stroke(g, 0x3e2c1e, 9); }
+  g.fillStyle = css(0x4a3624); g.fillRect(-440, 190, 260, 140);
+  g.beginPath(); g.moveTo(80, 190); g.lineTo(190, 640); stroke(g, 0x3e2c1e, 30);
+  g.beginPath(); g.moveTo(30, 520); g.lineTo(330, 500); stroke(g, 0x3e2c1e, 18);
+  g.beginPath(); g.moveTo(60, 512); g.quadraticCurveTo(150, 390, 95, 300); g.lineTo(190, 350); g.lineTo(170, 290); g.lineTo(290, 500); g.closePath();
+  g.fillStyle = 'rgba(214,206,180,0.75)'; g.fill();
+  g.restore();
+}
+function arch(g, R, color, cap) {
+  g.beginPath();
+  g.moveTo(-330, 0); g.bezierCurveTo(-340, 470, 340, 470, 330, 0); g.lineTo(200, 0); g.bezierCurveTo(200, 290, -200, 290, -200, 0); g.closePath();
+  g.fillStyle = shaded(g, color, 360); g.fill();
+  for (const [x, y, s] of [[-150, 320, 0.8], [30, 355, 1], [190, 300, 0.7]]) { g.save(); g.translate(x, y); g.scale(s, s); branchCoral(g, R, cap); g.restore(); }
+}
+function reefWall(g, R, color, coral) {
+  for (let row = 0; row < 6; row++) for (let i = 0; i < 4; i++) {
+    g.save(); g.translate(-210 + i * 140 + (row % 2) * 60 + R(-20, 20), 0);
+    boulder(g, R, row % 2 ? color : darken(color, 0.12), R(90, 125), 60 + row * 140, 0.85, false);
+    g.restore();
+  }
+  for (let i = 0; i < 5; i++) { g.save(); g.translate(R(-250, 250), R(300, 850)); g.scale(0.6, 0.6); (i % 2 ? branchCoral : tubeCoral)(g, R, coral[i % coral.length]); g.restore(); }
+}
+function starRock(g, R) {
+  boulder(g, R, 0x6f7d7a, 260, 190, 0.75, false);
+  for (let k = 0; k < 6; k++) {
+    const x = R(-190, 190), y = R(90, 330), s = R(30, 48), a0 = R(0, TAU);
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = a0 + i * Math.PI / 5, r = i % 2 ? s * 0.45 : s; g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); }
+    g.closePath();
+    g.fillStyle = k % 2 ? '#ff7a3a' : '#c04ab0'; g.fill();
+  }
+}
+
+// ---------- One level ----------
+// rand is a seeded generator, so a level looks the same every time. clear: x positions to keep free of rocks.
+// Returns group (the play-plane things), circles (what you can't swim through), drawBack / drawFront (the water and
+// the layers around the play plane), update(dt) and dispose().
+export function makeZone(zone, spot, scene, rand, clear = []) {
+  const R = (a, b) => a + rand() * (b - a), water = spot.water ?? zone.water;
+  const CORAL = zone.palette ?? [0xff6f91, 0xff9f43, 0xb36bff, 0xffd166, 0x2fd6a8, 0xff5e5e];
+  const pick = list => list[Math.floor(rand() * list.length)];
+  const kelpColors = zone.kelpColors ?? [0x7a8a2a];
+  const rockRand = mulberry32(Math.floor(rand() * 1e9)); // the rocks get their own dice, so changing the art never moves them
+  const group = new Node(null, 10);
+  scene.add(group);
+  const made = []; // this level's own canvases, emptied when it goes (phones have a tight limit on canvas memory)
+  const keep = sp => (made.push(sp.c), sp);
+  const paint = (w, h, scale, draw) => keep(sprite(w, h, scale, draw));
+  const fade = (sp, color, amount) => keep(haze(sp, color, amount));
+
+  // A few versions of each prop, painted once; each layer then gets a hazed copy.
+  const kinds = {
+    branch: () => paint(330, 270, 0.9, g => branchCoral(g, R, pick(CORAL))),
+    brain: () => paint(220, 100, 1, g => brainCoral(g, R, pick(CORAL))),
+    tube: () => paint(190, 180, 1, g => tubeCoral(g, R, pick(CORAL))),
+    fan: () => paint(300, 170, 0.8, g => fanCoral(g, R, pick(CORAL))),
+    weed: () => paint(200, 240, 0.8, g => weed(g, R, pick([0x3fae5a, 0x5cbf52, 0x2f9868]))),
+    anemone: () => paint(170, 110, 1, g => anemone(g, R, pick(CORAL))),
+    rock: () => paint(280, 190, 0.8, g => boulder(g, R, 0x6f8796, 115, 62, 0.62, false)),
+  };
+  const bank = new Map();
+  const hazed = (kind, layer, variant) => {
+    const key = `${kind}/${layer}/${variant}`, src = `${kind}/${variant}`;
+    if (!bank.has(src)) bank.set(src, kinds[kind]());
+    if (!bank.has(key)) bank.set(key, fade(bank.get(src), waterAt(water, BASE + 300), LAYERS[layer].fade));
+    return bank.get(key);
+  };
+
+  // ---- The parallax layers ----
+  const layers = LAYERS.map(() => []);
+  // Props stand on their layer's own floor; x is where they are across the sea.
+  const put = (layer, sp, x, { y = floorY(x * 1.3), s = 1, flip = rand() < 0.5 } = {}) => layers[layer].push({ sp, x, y, s, flip });
+  const weights = { branch: 0.26, brain: 0.16, tube: 0.16, fan: 0.12, rock: 0.14 * (spot.rocks ?? 1), weed: 0.14 * (spot.weed ?? 1), anemone: 0.08 };
+  const total = Object.values(weights).reduce((a, b) => a + b);
+  const roll = () => { let v = rand() * total; for (const [k, w] of Object.entries(weights)) if ((v -= w) < 0) return k; return 'brain'; };
+  const coral = spot.coral ?? 150;
+  for (let layer = 0; layer < 3; layer++) {
+    const n = Math.round(coral * WIDE * [0.3, 0.42, 0.5][layer]);
+    for (let i = 0; i < n; i++) put(layer, hazed(roll(), layer, Math.floor(rand() * 3)), R(-SPAN, SPAN), { s: R(0.65, 1.35), y: BASE - R(0, 40) });
+  }
+  // Rock spires in the far layers.
+  const spires = [0, 1, 2].map(() => paint(360, 900, 0.5, g => spire(g, R, 0x6d8798, pick(CORAL))));
+  const spireH = [0, 1].map(l => spires.map(sp => fade(sp, waterAt(water, 0), LAYERS[l].fade)));
+  for (let i = 0, n = Math.round((spot.spires ?? 14) * WIDE); i < n; i++) {
+    const layer = i % 2, x = -SPAN + (i + 0.5) * 2 * SPAN / n + R(-200, 200);
+    put(layer, spireH[layer][i % 3], x, { s: R(0.8, 1.9), y: BASE - 30 });
+  }
+  const mounds = [0, 1].map(() => fade(paint(1000, 620, 0.35, g => {
+    for (let i = 0; i < 9; i++) { g.save(); g.translate(R(-330, 330), 0); boulder(g, R, 0x5f7f90, R(110, 190), R(60, 300), 0.8, false); g.restore(); }
+    for (let i = 0; i < 6; i++) { g.save(); g.translate(R(-330, 330), R(240, 370)); (i % 2 ? branchCoral : tubeCoral)(g, R, pick(CORAL)); g.restore(); }
+  }), waterAt(water, -200), 0.84));
+  for (let i = 0, n = Math.round(5 * WIDE); i < n; i++) put(0, mounds[i % 2], -SPAN + (i + 0.5) * 2 * SPAN / n + R(-300, 300), { s: R(1, 2), y: BASE - 60 });
+  landmark();
+  function landmark() {
+    const big = (w, h, scale, draw, layer, count, s = [0.8, 1.2]) => {
+      const vs = [0, 1].map(() => fade(paint(w, h, scale, draw), waterAt(water, -600), LAYERS[layer].fade * 0.82));
+      for (let i = 0; i < count; i++) put(layer, vs[i % 2], -SPAN + (i + 0.5) * 2 * SPAN / count + R(-250, 250), { s: R(...s), y: BASE - 20 });
+    };
+    const kind = spot.landmark;
+    if (kind === 'garden') big(520, 420, 0.7, g => { brainCoral(g, R, pick(CORAL)); for (const x of [-170, -40, 110, 180]) { g.save(); g.translate(x, 0); g.scale(1.5, 1.5); branchCoral(g, R, pick(CORAL)); g.restore(); } }, 2, Math.round(6 * WIDE));
+    else if (kind === 'grass') {
+      const vs = [0, 1, 2].map(() => paint(420, 260, 0.7, g => { for (const x of [-140, -60, 20, 100, 150]) { g.save(); g.translate(x, 0); weed(g, R, pick([0x58b85c, 0x7fcf5a])); g.restore(); } }));
+      for (let layer = 1; layer < 3; layer++) {
+        const hz = vs.map(v => fade(v, waterAt(water, -900), LAYERS[layer].fade * 0.75));
+        for (let x = -SPAN; x < SPAN; x += R(160, 300)) put(layer, hz[Math.floor(rand() * 3)], x, { s: R(0.6, 1.15), y: BASE - 20 });
+      }
+    } else if (kind === 'wreck') big(1400, 760, 0.5, g => sunkenShip(g, R), 1, 3, [1, 1.3]);
+    else if (kind === 'arches') big(720, 500, 0.55, g => arch(g, R, 0x76889a, pick(CORAL)), 1, Math.round(5 * WIDE), [0.9, 1.5]);
+    else if (kind === 'wall') big(640, 1000, 0.45, g => reefWall(g, R, 0x6d7f92, CORAL), 1, Math.round(11 * WIDE), [0.8, 1.35]);
+    else if (kind === 'boulders') big(640, 480, 0.6, g => starRock(g, R), 2, Math.round(6 * WIDE), [0.7, 1.3]);
+    else if (kind === 'kelpEdge') for (let i = 0, n = Math.round(30 * WIDE); i < n; i++) put(i % 2 + 1, hazed('rock', i % 2 + 1, i % 3), R(-SPAN, SPAN), { s: R(1.2, 2.2), y: BASE - 30 });
+    else if (kind === 'barren') {
+      const vs = [0, 1].map(() => paint(150, 90, 1.2, g => urchin(g, R, 0x6a2f8c)));
+      for (let layer = 1; layer < 3; layer++) {
+        const hz = vs.map(v => fade(v, waterAt(water, -1000), LAYERS[layer].fade * 0.6));
+        for (let i = 0; i < 90 * WIDE; i++) put(layer, hz[i % 2], R(-SPAN, SPAN), { s: R(0.6, 1.3), y: BASE - R(0, 30) });
+      }
+    }
+  }
+
+  // Kelp: strands from the floor towards the surface that sway, in the two nearer layers.
+  const kelp = [];
+  if (spot.kelp) {
+    const tall = 2 * WORLD.y, strands = [0, 1, 2].map(() => paint(280, tall, 0.42, g => kelpStrand(g, R, pick(kelpColors), tall)));
+    for (let layer = 1; layer < 3; layer++) {
+      const hz = strands.map(s => fade(s, waterAt(water, 0), Math.min(0.9, LAYERS[layer].fade * 1.2)));
+      for (let i = 0, n = Math.round(spot.kelp * WIDE * (layer === 1 ? 0.42 : 0.24)); i < n; i++) {
+        kelp.push({ layer, sp: hz[i % 3], x: R(-SPAN, SPAN), h: R(0.45, spot.landmark === 'canopy' ? 1.12 : 1), w: spot.landmark === 'stand' && i % 5 === 0 ? 1.8 : R(0.8, 1.2), phase: R(0, TAU) });
+      }
+    }
+  }
+  const nRays = Math.round((spot.rays ?? 9) * WIDE);
+  const rays = Array.from({ length: nRays }, (_, i) => ({ x: -SPAN + (i + 0.5) * 2 * SPAN / nRays + R(-200, 200), w: R(90, 260), phase: R(0, TAU) }));
+  // Drifting specks and bubbles, kept around the screen (in screen fractions).
+  const motes = Array.from({ length: 70 }, () => ({ x: rand(), y: rand(), v: R(0.008, 0.03), s: R(0.6, 2.2), k: R(1.05, 1.5) }));
+  const bubbles = Array.from({ length: 16 }, () => ({ x: rand(), y: rand(), v: R(0.03, 0.09), s: R(5, 13), k: R(0.6, 1.2) }));
+  // Far-off schools, small and faint.
+  const schools = Array.from({ length: Math.round(9 * WIDE) }, () => ({ x: R(-SPAN, SPAN), y: R(-700, 1100), v: R(25, 55) * (rand() < 0.5 ? -1 : 1), k: R(0.3, 0.5), phase: R(0, TAU),
+    fish: Array.from({ length: 6 + Math.floor(rand() * 8) }, () => [R(-170, 170), R(-80, 80), R(0.7, 1.3)]) }));
+  // Foreground weeds that slide past quickly, only down at the floor.
+  const front = [];
+  const frontSprites = [0, 1].map(() => fade(paint(220, 250, 0.8, g => weed(g, R, 0x1e5a48)), 0x07222e, 0.45));
+  for (let x = -SPAN * 1.2; x < SPAN * 1.2; x += R(520, 1100)) front.push({ sp: frontSprites[Math.floor(rand() * 2)], x, s: R(0.7, 1.2) });
+
+  const circles = obstacles(rockRand, CORAL, clear, group);
+
+  let t = 0;
+  // v: { w, h: the canvas in pixels, x, y: where the camera looks, px: pixels per world unit on the play plane }
+  const sx = (v, x, k) => v.w / 2 + (x - v.x) * v.px * k;
+  const sy = (v, y, k) => v.h / 2 - (y - v.y) * v.px * k;
+  // A sandy ridge: wavy top, filled to the bottom of the screen.
+  function ridge(g, v, k, base, top, bottom) {
+    const step = 24;
+    g.beginPath();
+    g.moveTo(-2, v.h + 2);
+    let highest = v.h;
+    for (let X = -2; X <= v.w + step; X += step) {
+      const wx = v.x + (X - v.w / 2) / (v.px * k), y = sy(v, floorY(wx) - BASE + base, k);
+      highest = Math.min(highest, y);
+      g.lineTo(X, y);
+    }
+    if (highest > v.h) return;
+    g.lineTo(v.w + step, v.h + 2);
+    g.closePath();
+    const grad = g.createLinearGradient(0, highest, 0, v.h);
+    grad.addColorStop(0, css(top));
+    grad.addColorStop(1, css(bottom));
+    g.fillStyle = grad;
+    g.fill();
+  }
+  const sand = spot.floor ?? zone.floor;
+
+  function drawBack(g, v) {
+    // The water: lighter towards the surface.
+    const top = v.y + v.h / 2 / v.px, bottom = v.y - v.h / 2 / v.px;
+    const sea = g.createLinearGradient(0, 0, 0, v.h);
+    for (let i = 0; i <= 4; i++) sea.addColorStop(i / 4, css(waterAt(water, top + (bottom - top) * i / 4)));
+    g.fillStyle = sea;
+    g.fillRect(0, 0, v.w, v.h);
+    // Light rays from the surface.
+    g.globalCompositeOperation = 'lighter';
+    for (const r of rays) {
+      const x = sx(v, r.x, 0.45), w = r.w * v.px * 0.6;
+      if (x < -v.h || x > v.w + v.h) continue;
+      const lean = (0.22 + Math.sin(t * 0.25 + r.phase) * 0.08) * v.h;
+      const grad = g.createLinearGradient(0, 0, 0, v.h);
+      grad.addColorStop(0, `rgba(190,245,255,${0.1 + 0.04 * Math.sin(t * 0.6 + r.phase)})`);
+      grad.addColorStop(0.85, 'rgba(190,245,255,0)');
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(x, -5); g.lineTo(x + w * 0.5, -5); g.lineTo(x + w * 1.6 + lean, v.h); g.lineTo(x - w * 0.4 + lean, v.h); g.closePath(); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    for (const s of schools) {
+      const wrap = 2 * SPAN, x = ((s.x + t * s.v + SPAN) % wrap + wrap) % wrap - SPAN, X = sx(v, x, s.k), Y = sy(v, s.y + Math.sin(t * 0.4 + s.phase) * 40, s.k);
+      if (X < -200 || X > v.w + 200 || Y < -100 || Y > v.h + 100) continue;
+      g.fillStyle = css(darken(waterAt(water, s.y), 0.22), 0.75);
+      const k = v.px * s.k, dir = Math.sign(s.v);
+      for (const [dx, dy, size] of s.fish) {
+        const fx = X + dx * k, fy = Y + (dy + Math.sin(t * 1.7 + dx) * 6) * k, l = 26 * size * k;
+        g.beginPath(); g.ellipse(fx, fy, l, l * 0.42, 0, 0, TAU); g.fill();
+        g.beginPath(); g.moveTo(fx - dir * l * 0.8, fy); g.lineTo(fx - dir * l * 1.6, fy - l * 0.5); g.lineTo(fx - dir * l * 1.6, fy + l * 0.5); g.fill();
+      }
+    }
+    for (let i = 0; i < 3; i++) {
+      const L = LAYERS[i], haze_ = waterAt(water, BASE + 250);
+      ridge(g, v, L.k, BASE - 10, mix(sand, haze_, L.fade), mix(darken(sand, 0.15), haze_, L.fade));
+      for (const s of kelp) {
+        if (s.layer !== i) continue;
+        const X = sx(v, s.x, L.k), w = s.sp.w * s.w * v.px * L.k, h = s.sp.h * s.h * v.px * L.k, foot = sy(v, BASE - 20, L.k);
+        if (X + w < 0 || X - w > v.w || foot - h > v.h || foot < 0) continue;
+        const n = 9, sh = s.sp.c.height / n;
+        for (let j = 0; j < n; j++) { // j = 0 is the top: it sways most
+          const up = 1 - (j + 0.5) / n, dx = Math.sin(t * 0.8 + s.phase + up * 2.2) * 75 * up * up * v.px * L.k;
+          g.drawImage(s.sp.c, 0, j * sh, s.sp.c.width, sh + 1, X - w / 2 + dx, foot - h + j * h / n, w, h / n + 1);
+        }
+      }
+      for (const p of layers[i]) {
+        const scale = p.s * v.px * L.k, w = p.sp.w * scale, h = p.sp.h * scale, X = sx(v, p.x, L.k);
+        if (X + w / 2 < 0 || X - w / 2 > v.w) continue;
+        const Y = sy(v, p.y, L.k);
+        if (Y - h > v.h || Y < 0) continue;
+        if (p.flip) { g.save(); g.translate(X, Y); g.scale(-1, 1); g.drawImage(p.sp.c, -w / 2, -h, w, h); g.restore(); }
+        else g.drawImage(p.sp.c, X - w / 2, Y - h, w, h);
+      }
+    }
+    // The play plane's own sand.
+    ridge(g, v, 1, BASE, sand, darken(sand, 0.28));
+    // Ripples of sunlight on the sand.
+    g.strokeStyle = 'rgba(255,255,240,0.28)';
+    g.lineWidth = Math.max(1, 5 * v.px);
+    g.lineCap = 'round';
+    for (let row = 0; row < 3; row++) {
+      const y = sy(v, BASE - 55 - row * 55, 1);
+      if (y > v.h + 20 || y < -20) continue;
+      const gap = 230, off = row * 90 + Math.sin(t * 0.7 + row) * 25;
+      for (let wx = Math.floor((v.x - v.w / 2 / v.px) / gap) * gap + off; wx < v.x + v.w / 2 / v.px + gap; wx += gap) {
+        const X = sx(v, wx, 1), len = 80 * v.px, yy = y + Math.sin(wx) * 12 * v.px;
+        g.beginPath(); g.moveTo(X, yy); g.quadraticCurveTo(X + len / 2, yy - 16 * v.px, X + len, yy); g.stroke();
+      }
+    }
+    // The surface, seen from below.
+    const surf = sy(v, WORLD.y + 100, 1);
+    if (surf > 0) {
+      g.fillStyle = css(lighten(water.top, 0.45), 0.75);
+      g.beginPath();
+      g.moveTo(-2, -2);
+      for (let X = -2; X <= v.w + 20; X += 18) {
+        const wx = v.x + (X - v.w / 2) / v.px;
+        g.lineTo(X, surf + (Math.sin(wx / 190 + t * 1.6) * 16 + Math.sin(wx / 87 - t * 2.3) * 9) * v.px);
+      }
+      g.lineTo(v.w + 20, -2);
+      g.closePath();
+      g.fill();
+      stroke(g, 0xffffff, Math.max(1, 7 * v.px));
+    }
+  }
+
+  function drawFront(g, v) {
+    for (const p of front) {
+      const k = 1.3, scale = p.s * v.px * k, w = p.sp.w * scale, h = p.sp.h * scale, X = sx(v, p.x, k), Y = sy(v, BASE - 110, k);
+      if (X + w / 2 < 0 || X - w / 2 > v.w || Y - h > v.h) continue;
+      g.drawImage(p.sp.c, X - w / 2, Y - h, w, h);
+    }
+    const wrap = a => a - Math.floor(a);
+    const unit = Math.min(v.w, v.h) / 390;
+    g.fillStyle = 'rgba(235,250,255,0.45)';
+    for (const m of motes) {
+      const x = wrap(m.x - v.x * v.px * m.k / v.w + Math.sin(t * 0.3 + m.v * 500) * 0.01) * v.w;
+      const y = wrap(m.y + t * m.v * 0.5 + v.y * v.px * m.k / v.h) * v.h;
+      g.fillRect(x, y, m.s * unit, m.s * unit);
+    }
+    const img = bubbleImage();
+    g.globalAlpha = 0.55;
+    for (const b of bubbles) {
+      const x = wrap(b.x - v.x * v.px * b.k / v.w + Math.sin(t * 1.6 + b.v * 90) * 0.008) * v.w;
+      const y = wrap(b.y - t * b.v + v.y * v.px * b.k / v.h) * v.h;
+      g.drawImage(img, x, y, b.s * unit, b.s * unit);
+    }
+    g.globalAlpha = 1;
+  }
+
+  return {
+    group,
+    circles,
+    kelp: kelp.length,
+    drawBack,
+    drawFront,
+    update(dt) { t += dt; },
+    dispose() { scene.remove(group); for (const c of made) c.width = c.height = 0; },
+  };
+}
+
+// ---------- Things on the play plane ----------
+// A node that draws a sprite standing with its foot at (0, 0).
+const standing = (sp, x, y) => {
+  const n = new Node(g => { g.scale(1, -1); g.drawImage(sp.c, -sp.w / 2, -sp.h, sp.w, sp.h); });
+  n.position.set(x, y);
+  return n;
+};
+// Rock sprites are shared by every level: a few shapes in each colour.
+const rocks = new Map();
+function rockSprite(color, i, crack = false) {
+  const key = `${color}/${i}/${crack}`;
+  if (rocks.has(key)) return rocks.get(key);
+  let seed = i * 97 + color % 1009 + 3;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647, R = (a, b) => a + rand() * (b - a);
+  const sp = sprite(236, 236, 1.6, g => {
+    boulder(g, R, color, 103, 118, 0.97, true);
+    if (crack) { // cracks to read as breakable
+      g.save(); blob(g, 0, 118, 88, 86); g.clip();
+      for (let k = 0; k < 3; k++) {
+        let x = R(-40, 40), y = R(90, 160), a = R(0, TAU);
+        g.beginPath(); g.moveTo(x, y);
+        for (let j = 0; j < 4; j++) { a += R(-0.9, 0.9); x += Math.cos(a) * R(18, 34); y += Math.sin(a) * R(18, 34); g.lineTo(x, y); }
+        stroke(g, 0x3a2a1a, 7);
+      }
+      g.restore();
+    }
+  });
+  rocks.set(key, sp);
+  return sp;
+}
+// A boulder centred on a collision circle.
+const rockAt = (x, y, r, color, i, crack = false) => {
+  const sp = rockSprite(color, i % 4, crack), k = r / 100;
+  const n = new Node(g => g.drawImage(sp.c, -sp.w / 2, -118, sp.w, sp.h));
+  n.position.set(x, y);
+  n.scale.setScalar(k);
+  return n;
+};
+const caps = new Map();
+function capSprite(color) {
+  if (caps.has(color)) return caps.get(color);
+  let seed = color % 9973 + 5;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647, R = (a, b) => a + rand() * (b - a);
+  const sp = sprite(240, 130, 1.3, g => {
+    for (const [x, s] of [[-65, 0.7], [62, 0.8]]) { g.save(); g.translate(x, 4); g.scale(s, s); anemone(g, R, color); g.restore(); }
+    g.save(); g.translate(0, 6); g.scale(0.5, 0.5); branchCoral(g, R, color); g.restore();
+  });
+  caps.set(color, sp);
+  return sp;
+}
+
+// Rock pillars rising from the floor, and tall arches (never two in a row). Each rock is a collision circle
+// (x, y, r) that you and the fish can't pass through. None near where you start. The bottom of each arch leg is a
+// cracked door: boost into it and it smashes. A door's circles carry crack (its id) and mesh (its rocks).
+function obstacles(rand, CORAL, clear, group) {
+  const R = (a, b) => a + rand() * (b - a), circles = [], floor = -WORLD.y - 50, half = WORLD.x - 300, n = OBSTACLES.count;
+  let lastArch = false, arches = 0, edge = -Infinity; // edge: where the last pillar or arch ends
+  const GAP = 420; // open water between neighbours, so there's always a run-up to an arch's cracked door
+  const rock = (x, y, r, k, into = group) => {
+    into.add(rockAt(x, y, r, k % 2 ? 0x6f8798 : 0x5f7687, Math.abs(k)));
+    circles.push({ x, y, r: r * 0.9 });
+  };
+  const cap = (x, y, r) => {
+    const node = standing(capSprite(CORAL[Math.floor(rand() * CORAL.length)]), x, y - r * 0.2);
+    node.scale.setScalar(r / 130);
+    group.add(node);
+  };
+  for (let i = 0; i < n; i++) {
+    let x = -half + (i + 0.5) * 2 * half / n + R(-250, 250);
+    const roll = rand();
+    if (Math.abs(x) < OBSTACLES.clear) continue; // open water where you start
+    if (clear.some(c => Math.abs(x - c) < 1500)) continue; // room for the level's wreck (and lair)
+    const arch = (roll >= 0.65 || !arches && i >= n / 2) && !lastArch; // arches side by side looked like a wall of rings
+    lastArch = arch;
+    const w = arch ? R(380, 600) : 0, r0 = arch ? R(100, 140) : R(150, 240), reach = w + r0;
+    x = Math.max(x, edge + GAP + reach);
+    if (x + reach > WORLD.x - 100 || clear.some(c => Math.abs(x - c) < 1500)) continue;
+    edge = x + reach;
+    if (arch) arches++;
+    if (!arch) { // a pillar: a stack of rocks getting smaller towards the top
+      let y = floor, r = r0, last = r, lx = x;
+      for (let k = 0, h = 3 + Math.floor(rand() * 6); k < h; k++, r *= R(0.8, 0.9)) { // 3-8 rocks: some reach mid-water
+        y += k ? r * 1.5 : r * 0.6;
+        rock(lx = x + R(-30, 30), y, r, k);
+        last = r;
+      }
+      if (rand() < 0.75) cap(lx, y + last * 0.86, last * 1.1);
+    } else { // a tall arch: going over the top is a long way round, smashing through its doors is the shortcut
+      const h = R(1150, 1700), r = r0, doorTop = floor + Math.min(h * 0.45, 640);
+      for (const side of [-1, 1]) {
+        const door = [], id = `${i}/${side}`;
+        for (let y = floor + r * 0.5; y < floor + h - r; y += r * 1.4) {
+          if (y < doorTop) door.push(y);
+          else rock(x + side * w, y, r, Math.abs(Math.round(y)));
+        }
+        const mesh = new Node();
+        door.forEach((y, k) => mesh.add(rockAt(x + side * w, y, r * 1.02, 0xc09a68, k, true)));
+        group.add(mesh);
+        for (const y of door) circles.push({ x: x + side * w, y, r: r * 0.9, crack: id, mesh });
+      }
+      for (let k = 0; k <= 8; k++) {
+        const a = Math.PI * k / 8;
+        rock(x - Math.cos(a) * w, floor + h - r + Math.sin(a) * r * 2.2, r, k);
+      }
+      cap(x, floor + h + r * 2.1, r * 1.3);
+    }
+  }
+  return circles;
+}
+
+// A wrecked boat on the play plane, built around x = 0 on the floor: a hull broken in two (with a gap between the
+// halves where the shard hides), a mast fallen across the top, and crates. Returns the node, its collision
+// circles, where the shard sits and the openings an eel could hide in (all relative to x = 0).
+export function makeWreck(rand) {
+  const R = (a, b) => a + rand() * (b - a), circles = [], floor = -WORLD.y - 20, hulls = [], crates = [];
+  const hull = (cx, cy, len, h, tilt, color) => {
+    hulls.push({ cx, cy, len, h, tilt, color });
+    const n = Math.ceil(len / (h * 0.75));
+    for (let k = 0; k < n; k++) {
+      const t = -len / 2 + h / 2 + k * (len - h) / Math.max(1, n - 1);
+      circles.push({ x: cx + Math.cos(tilt) * t, y: cy + Math.sin(tilt) * t, r: h * 0.55 });
+    }
+  };
+  hull(-470, floor + 150, 680, 230, 0.22, 0x7a593c);
+  hull(450, floor + 165, 620, 240, -0.3, 0x6b4e34);
+  const mx0 = -560, my0 = floor + 520, mx1 = 560, my1 = floor + 400;
+  for (let k = 0; k <= 12; k++) circles.push({ x: mx0 + (mx1 - mx0) * k / 12, y: my0 + (my1 - my0) * k / 12, r: 40 });
+  for (const x of [-980 + R(-60, 60), 920 + R(-60, 60), -1130 + R(-40, 40)]) {
+    const s = R(90, 130), a = R(-0.2, 0.2);
+    crates.push({ x, s, a });
+    circles.push({ x, y: floor + s / 2, r: s * 0.62 });
+  }
+  const mesh = new Node(g => {
+    g.lineJoin = g.lineCap = 'round';
+    for (const { cx, cy, len, h, tilt, color } of hulls) {
+      g.save(); g.translate(cx, cy); g.rotate(tilt);
+      const end = cx < 0 ? 1 : -1; // the broken end faces the gap
+      g.beginPath();
+      g.moveTo(-end * len / 2, h / 2); g.quadraticCurveTo(-end * (len / 2 + 40), -h * 0.2, -end * len * 0.36, -h / 2);
+      g.lineTo(end * len * 0.46, -h / 2);
+      for (const [dx, dy] of [[0.53, -0.3], [0.45, -0.1], [0.55, 0.12], [0.44, 0.3], [0.5, 0.5]]) g.lineTo(end * len * dx, h * dy);
+      g.closePath();
+      g.fillStyle = shaded(g, color, h / 2, -h / 2); g.fill();
+      stroke(g, OUTLINE, 11);
+      g.save(); g.clip();
+      g.strokeStyle = css(0x2e2016, 0.85); g.lineWidth = 8;
+      for (let k = 1; k < 4; k++) { const y = -h / 2 + k * h / 4; g.beginPath(); g.moveTo(-len, y); g.lineTo(len, y); g.stroke(); }
+      g.restore();
+      for (let k = -1; k <= 1; k++) { blob(g, k * len * 0.22 - end * 30, 6, 30, 30); g.fillStyle = '#142630'; g.fill(); stroke(g, 0xc9a24a, 9); }
+      g.fillStyle = css(0x3e2c1e); g.fillRect(-len / 2 * 0.9, h / 2 - 8, len * 0.85, 22);
+      g.restore();
+    }
+    g.beginPath(); g.moveTo(mx0, my0); g.lineTo(mx1, my1); stroke(g, OUTLINE, 70); stroke(g, 0x6a4c33, 52);
+    g.beginPath(); g.moveTo(mx0 + 40, my0 + 6); g.lineTo(mx1 - 40, my1 + 6); stroke(g, 0x8a684a, 12);
+    g.beginPath(); g.moveTo(-160, my0 - 45); g.quadraticCurveTo(-60, my0 - 260, -190, my0 - 290); g.quadraticCurveTo(-240, my0 - 180, -300, my0 - 30); g.closePath();
+    g.fillStyle = 'rgba(226,218,190,0.8)'; g.fill();
+    for (const { x, s, a } of crates) {
+      g.save(); g.translate(x, floor + s / 2); g.rotate(a);
+      g.fillStyle = css(0x9a7648); g.beginPath(); g.rect(-s / 2, -s / 2, s, s); g.fill(); stroke(g, OUTLINE, 9);
+      g.beginPath(); g.moveTo(-s / 2, -s / 2); g.lineTo(s / 2, s / 2); g.moveTo(-s / 2, s / 2); g.lineTo(s / 2, -s / 2); stroke(g, 0x5e4428, 10);
+      g.restore();
+    }
+  });
+  return { mesh, circles, shard: { x: 0, y: floor + 95 }, holes: [{ x: -470, y: floor + 150, dir: -1 }, { x: 0, y: floor + 95, dir: 1 }, { x: 450, y: floor + 165, dir: 1 }] };
+}
+
+// A lair apex's home: a rock mound on the floor around x = 0 with three dark holes (left, right and on top) it
+// strikes out of. Returns the node, collision circles (the mound), and the holes (dir: the side it strikes towards;
+// 0 = towards you).
+export function makeLair(rand) {
+  const R = (a, b) => a + rand() * (b - a), floor = -WORLD.y - 20;
+  const circles = [{ x: 0, y: floor + 260, r: 380 }, { x: -330, y: floor + 150, r: 240 }, { x: 330, y: floor + 170, r: 240 }, { x: 0, y: floor + 560, r: 230 }];
+  const mesh = new Node();
+  for (const i of [3, 1, 2, 0]) { // the top first, so the big rock overlaps it
+    const c = circles[i];
+    mesh.add(rockAt(c.x, c.y, c.r * 1.04, i ? 0x56626e : 0x4b5662, i));
+    for (let k = 0; k < 3; k++) {
+      const a = R(0, TAU), d = R(c.r * 0.25, c.r * 0.55);
+      mesh.add(rockAt(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, c.r * R(0.3, 0.45), 0x525e6a, k));
+    }
+  }
+  const holes = [{ x: -560, y: floor + 170, dir: -1 }, { x: 560, y: floor + 190, dir: 1 }, { x: 0, y: floor + 790, dir: 0 }];
+  for (const h of holes) { // a dark cave mouth on the rock's face, turned the way the eel comes out
+    const mouth = new Node(g => {
+      blob(g, 0, 0, 92, 100); g.fillStyle = '#3d4853'; g.fill(); stroke(g, OUTLINE, 10);
+      const grad = g.createRadialGradient(0, 0, 10, 0, 0, 78);
+      grad.addColorStop(0, '#000204'); grad.addColorStop(1, '#0e1a22');
+      blob(g, 0, 0, 68, 76); g.fillStyle = grad; g.fill();
+    });
+    mouth.position.set(h.x * 0.93, h.y - (h.dir ? 0 : 25));
+    mesh.add(mouth);
+  }
+  return { mesh, circles, holes };
+}
