@@ -179,6 +179,7 @@
     #bannerTitle { font-size: 1.9rem; }
     #banner { top: 26%; }
     #boostBtn { width: 66px; height: 66px; }
+    #suckBtn { width: 54px; height: 54px; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 78px); }
     .screen { padding: 14px; gap: 8px; }
     h1 { font-size: 2.6rem; }
     #chain, #meterRow, #boss, #perks { max-width: 60%; }
@@ -227,6 +228,12 @@
   #boostBtn.ready span { background: var(--orange); color: #fff; }
   #boostBtn.ready { animation: glow 1.4s ease-in-out infinite; }
   #boostBtn:active { transform: scale(.94); }
+  /* Suck-in: a smaller button above Boost, filling up the same way. */
+  #suckBtn { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 94px); right: max(18px, env(safe-area-inset-right)); width: 64px; height: 64px; padding: 0; border-radius: 50%; touch-action: none;
+    background: conic-gradient(#8ff0ff calc(var(--charge, 1) * 1turn), rgb(0 30 50 / .5) 0); box-shadow: 0 4px 0 rgb(0 30 50 / .35); }
+  #suckBtn span { position: absolute; inset: 5px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgb(13 59 86 / .88); color: rgb(255 255 255 / .6); font-family: "Lilita One", sans-serif; font-weight: 400; font-size: .85rem; }
+  #suckBtn.ready span { background: #1f9fd0; color: #fff; }
+  #suckBtn:active { transform: scale(.94); }
   @keyframes glow { 50% { box-shadow: 0 4px 0 rgb(0 30 50 / .35), 0 0 0 7px rgb(255 209 102 / .45); } }
   /* The flag: send a suggestion (the form is in arcade.js, shared by every game). */
   #main { position: relative; } #main .flag { position: absolute; top: 8px; right: 8px; width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; }
@@ -256,6 +263,7 @@
     <p class="big" id="mainBest"></p>
     <button class="primary" data-action="play">Play</button>
     <button data-action="online">Play online (up to 8)</button>
+    <button data-action="trials">Try the new stuff</button>
     <div class="pair"><button data-action="board">Leaderboard</button><button data-action="settings">Settings</button></div>
     <button class="signin" data-action="signin" hidden>Sign in with Google</button>
     <p class="hint signin" hidden>Sign in to post your scores and keep your fish unlocked on any device.</p>
@@ -263,6 +271,18 @@
     <div class="pair acct" hidden><button data-action="rename">Change name</button><button data-action="signout">Sign out</button></div>
     <p class="hint acctMsg" hidden></p>
     <a href="../">&larr; Back to Arcade</a>
+  </section>
+
+  <section class="screen" id="trials" hidden>
+    <h2>TRY THE NEW STUFF</h2>
+    <button data-trial="hazards">Mines, currents, falling rocks</button>
+    <button data-trial="deep">The dark deep</button>
+    <button data-trial="surface">Leaps and seabirds</button>
+    <button data-trial="tricks">Suck-in, dizzy fish, pickups</button>
+    <button data-trial="feast">Bonus: all you can eat</button>
+    <button data-trial="race">Bonus: race the clock</button>
+    <p class="hint">Try-outs don't save scores. In a normal run these turn up as you go.</p>
+    <button data-action="menu">Back</button>
   </section>
 
   <section class="screen" id="pick" hidden>
@@ -335,7 +355,8 @@
     <label class="row">Zoom <select id="zoom"><option value="close">Close</option><option value="normal">Normal</option><option value="far">Far</option></select></label>
     <p class="hint"><b>Phone:</b> touch anywhere and drag, like a joystick. The further you drag, the faster you swim. Tap <b>BOOST</b> (bottom right) for a burst of speed; it takes a few seconds to recharge. <b>Computer:</b> your fish follows the mouse, or use the arrow keys or WASD. Click or press Space to boost.</p>
     <p class="hint">The bar at the top shows what you can eat (green) and what can eat you (red). Eat to fill your meter: you grow at each mark, and a full meter clears the level. One bite from a bigger fish and the run is over.</p>
-    <p class="hint"><b>Oysters</b> on the sea floor open to show a pearl: grab it before the shell snaps shut (while you're small, the snap eats you). Every 5 pearls give a bonus skill point. <b>Cracked</b> (sandy) rock pillars smash if you boost into them. <b>Bubbles</b> drifting down hold power-ups: Shock, Shrink, Rush and Bubble Shield.</p>
+    <p class="hint"><b>Oysters</b> on the sea floor open to show a pearl: grab it before the shell snaps shut (while you're small, the snap eats you). Every 5 pearls give a bonus skill point. <b>Cracked</b> (sandy) rock pillars smash if you boost into them. <b>Bubbles</b> drifting down hold power-ups: Shock, Shrink, Rush, Bubble Shield and Extra Life.</p>
+    <p class="hint"><b>SUCK</b> (or E) pulls small fish into your mouth. Swim up hard to <b>leap</b> for insects, but watch for seabirds. Deeper levels bring <b>sea mines</b>, <b>currents</b> and <b>falling rocks</b>. <b>Green-and-purple</b> fish flip your controls; the pink <b>Grow Fish</b> makes you bigger on the spot.</p>
     <p class="hint">In the <b>Kelp Forest</b> (behind the reef's portal), <b>jellyfish</b> drift about: you can never eat them, and touching one stings (you're stunned for a moment). They're on the pink chip at the end of the food chain bar.</p>
     <p class="hint">Each level hides its own <b>shard</b> in a wreck out in the wide sea (the ◆ row on the HUD shows which you've found). Find all five before the apex and they make an orb that opens a <b>portal</b> to another world's ocean: you start small again but keep some skills. Miss one and the world starts over, faster.</p>
     <p class="hint">At the end of a zone its <b>apex predator</b> shows up. Bite its <b>tail</b> (boost into it for a double bite) and stay away from its <b>jaws</b>. When it shakes and a red "!" appears, it's about to lunge; right after a lunge it slows down, so that's your chance.</p>
@@ -386,6 +407,7 @@
 </div>
 <button class="fixed" id="pauseBtn" aria-label="Pause" hidden>&#10074;&#10074;</button>
 <button class="fixed ready" id="boostBtn" aria-label="Boost" hidden><span><b>&raquo;</b>BOOST</span></button>
+<button class="fixed" id="suckBtn" aria-label="Suck in small fish" hidden><span>SUCK</span></button>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="js/data.js"></script>

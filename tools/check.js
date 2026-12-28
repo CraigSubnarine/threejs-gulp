@@ -162,6 +162,8 @@ check('schools come in groups', a.filter(x => x.species.group && !x.variant).eve
   const roll = seed => { const r = mulberry32(seed); return Array.from({ length: 400 }, () => rollPickup(r)); };
   const p1 = roll(7), kinds = new Set(p1);
   check('power-ups are the same for the same seed, and every kind comes up', p1.join() === roll(7).join() && p1.join() !== roll(8).join() && kinds.size === Object.keys(PICKUPS.kinds).length, [...kinds].join());
+  const online = seed => { const r = mulberry32(seed); return Array.from({ length: 400 }, () => rollPickup(r, true)); };
+  check('Extra Life never drops in online matches', !online(7).includes('life') && p1.includes('life'));
 }
 
 // ---------- Skill tree ----------

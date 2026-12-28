@@ -89,7 +89,27 @@ const PICKUPS = {
     shrink: { name: 'Shrink', w: 1, time: 6, symbol: '▼', color: '#b36bff', desc: 'fish one size bigger than you shrink into food' },
     rush: { name: 'Rush', w: 1, time: 6, speed: 1.5, symbol: '»', color: '#1fb5ff', desc: 'swim 50% faster' },
     shield: { name: 'Bubble Shield', w: 0.8, symbol: '◎', color: '#2ec98a', desc: 'survive the next bite' },
+    life: { name: 'Extra Life', w: 0.3, solo: true, max: 2, symbol: '♥', color: '#ff4f7b', desc: 'come back where you are when you\'re eaten' },
   },
+};
+
+// The extras (js/extras.js), single player only.
+const EXTRAS = {
+  mine: { count: 8, r: 48, blast: 330 },
+  current: { count: 4, speed: 260 },
+  rock: { every: [3.5, 7], warn: 1, speed: 800, stun: 1.2, lose: 6 }, // lose: meter points a hit costs you
+  dark: { base: 240, max: 900, gain: 70, fade: 9, plankton: 34 },      // glow radius in world units; fade: per second
+  leap: { from: 220, boost: 1.5, min: 880, max: 1300, gravity: 1500 }, // swim up into the surface faster than from: you jump
+  bugs: { count: 7, points: 40 },
+  bird: { warn: 1, speed: 950, every: [3.5, 7] },
+  suck: { time: 1.1, recharge: 6, range: 260, pull: 900 },
+  bad: { share: 0.1, time: 4 },                                        // share of the fish you can eat that are dizzy ones
+  grow: { first: 25, every: 50, big: 12,                               // big: meter it gives when you're already full size
+    fish: { key: 'growfish', name: 'Grow Fish', shape: 'round', body: 0xff5fc0, belly: 0xfff2a0, fin: 0x35e0c8, speed: 70, behavior: 'skittish', weight: 0 } },
+  // Bonus rounds come after these levels of a zone (0 = the first).
+  after: { 1: 'feast', 3: 'race' },
+  feast: { time: 25, population: 36, perFish: 25 },
+  race: { time: 12, add: 2.5, gates: 10, spacing: 620, r: 130, points: 150, perSecond: 120 },
 };
 
 // Each level hides a shard in a wreck, somewhere out in the wide sea (at least wreckFrom × the half-width from where
@@ -162,8 +182,8 @@ const ZONES = [
         water: { top: 0xb5f3f0, bottom: 0x3aa7c2 }, floor: 0xfbe9bd, mix: { jack: 2, trigger: 1.5 } },
       { name: 'Shipwreck Cove', sub: 'Something big sank here long ago', landmark: 'wreck', coral: 110, rocks: 1, weed: 1, spires: 8, rays: 7,
         water: { top: 0x6fd0d8, bottom: 0x13627e }, floor: 0xd8c497, mix: { goliath: 2, moray: 1.5, snapper: 1.5 } },
-      { name: 'Arch Rocks', sub: 'Stone arches and tall spires', landmark: 'arches', coral: 120, rocks: 1.6, weed: 0.8, spires: 16, rays: 8,
-        water: { top: 0x9ad9f0, bottom: 0x2a6fa8 }, floor: 0xe6d3b0, mix: { trevally: 1.5, humphead: 1.4 } },
+      { name: 'Midnight Arches', sub: 'Pitch black: eat the glowing plankton to see further', landmark: 'arches', coral: 120, rocks: 1.6, weed: 0.8, spires: 16, rays: 4, dark: true,
+        water: { top: 0x2a5a80, bottom: 0x06182e }, floor: 0x8a7c66, mix: { trevally: 1.5, humphead: 1.4 } },
       { name: 'The Drop-off', sub: 'The reef ends in a wall over deep blue', landmark: 'wall', coral: 140, rocks: 1, weed: 0.6, spires: 6, rays: 6,
         water: { top: 0x5fc4e6, bottom: 0x0b4a80 }, floor: 0xcfc0a0, mix: { whaleshark: 1.5, bullshark: 1.2 } },
     ],
@@ -217,8 +237,8 @@ const ZONES = [
         water: { top: 0x86dcc0, bottom: 0x0f5a5a }, floor: 0xc8b890, mix: { garibaldi: 2, cabezon: 1.5 } },
       { name: 'The Canopy', sub: 'Kelp all the way to the surface', landmark: 'canopy', kelp: 190, coral: 40, rocks: 1, weed: 2, spires: 5, rays: 12,
         water: { top: 0x7ad4a8, bottom: 0x0c4a44 }, floor: 0xb8a878, mix: { seabass: 1.5, yellowtail: 1.5 } },
-      { name: 'Urchin Barren', sub: 'Purple urchins ate the forest here', landmark: 'barren', kelp: 30, coral: 30, rocks: 1.6, weed: 0.3, spires: 8, rays: 9,
-        water: { top: 0x8ac8d0, bottom: 0x14485a }, floor: 0xa8a090, mix: { wolfeel: 1.5, bonito: 1.4 } },
+      { name: 'Black Barren', sub: 'No light down here: eat the glowing plankton to see further', landmark: 'barren', kelp: 30, coral: 30, rocks: 1.6, weed: 0.3, spires: 8, rays: 4, dark: true,
+        water: { top: 0x2a5a58, bottom: 0x041616 }, floor: 0x6a6458, mix: { wolfeel: 1.5, bonito: 1.4 } },
       { name: 'The Deep Stand', sub: 'Ancient kelp in the cold and dark', landmark: 'stand', kelp: 150, coral: 50, rocks: 1, weed: 0.8, spires: 6, rays: 5,
         water: { top: 0x5ab0a0, bottom: 0x082e3a }, floor: 0x9a9070, mix: { thresher: 1.3, sevengill: 1.3 } },
     ],

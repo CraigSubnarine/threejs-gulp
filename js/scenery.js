@@ -443,18 +443,35 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
     }
     // The surface, seen from below.
     const surf = sy(v, WORLD.y + 100, 1);
-    if (surf > 0) {
-      g.fillStyle = css(lighten(water.top, 0.45), 0.75);
-      g.beginPath();
-      g.moveTo(-2, -2);
-      for (let X = -2; X <= v.w + 20; X += 18) {
+    if (surf > 0) { // above it, the sky: paler at the horizon, with a few slow clouds
+      const wave = [];
+      for (let X = -20; X <= v.w + 20; X += 18) {
         const wx = v.x + (X - v.w / 2) / v.px;
-        g.lineTo(X, surf + (Math.sin(wx / 190 + t * 1.6) * 16 + Math.sin(wx / 87 - t * 2.3) * 9) * v.px);
+        wave.push([X, surf + (Math.sin(wx / 190 + t * 1.6) * 16 + Math.sin(wx / 87 - t * 2.3) * 9) * v.px]);
       }
+      const air = g.createLinearGradient(0, surf - 750 * v.px, 0, surf);
+      air.addColorStop(0, '#4fa8ea');
+      air.addColorStop(1, '#d8f4ff');
+      g.fillStyle = air;
+      g.beginPath();
+      g.moveTo(-20, -2);
+      for (const [X, Y] of wave) g.lineTo(X, Y);
       g.lineTo(v.w + 20, -2);
       g.closePath();
       g.fill();
-      stroke(g, 0xffffff, Math.max(1, 7 * v.px));
+      g.save();
+      g.clip();
+      g.fillStyle = 'rgba(255,255,255,0.85)';
+      for (let i = Math.floor((v.x * 0.25 - v.w / v.px) / 700); i <= Math.floor((v.x * 0.25 + v.w / v.px) / 700); i++) {
+        const X = sx(v, i * 700 + Math.sin(i * 12.9) * 180 + (v.x * 0.75), 1), Y = surf - (300 + Math.abs(Math.sin(i * 4.7)) * 260) * v.px;
+        for (const [dx, dy, rx] of [[0, 0, 110], [-80, -18, 70], [85, -14, 80], [20, 34, 70]]) {
+          g.beginPath(); g.ellipse(X + dx * v.px, Y - dy * v.px, rx * v.px, rx * 0.5 * v.px, 0, 0, TAU); g.fill();
+        }
+      }
+      g.restore();
+      g.beginPath();
+      wave.forEach(([X, Y], i) => g[i ? 'lineTo' : 'moveTo'](X, Y));
+      stroke(g, 0xffffff, Math.max(1, 9 * v.px));
     }
   }
 

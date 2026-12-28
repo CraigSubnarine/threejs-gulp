@@ -60,6 +60,13 @@ function installHarness() {
     game.render();
     return until();
   };
+  // A bonus round sits between some levels: run its clock out and fade into the next level.
+  window.__skipBonus = () => {
+    if (!game.G.bonus) return;
+    for (let i = 0; i < 100 && game.G.phase !== 'swim'; i++) game.update(1 / 60);
+    game.G.bonus.t = 0;
+    for (let i = 0; i < 400 && (game.G.bonus || game.G.phase !== 'fadein'); i++) game.update(1 / 60);
+  };
   // Fill the meter and play through the clear card and the camera widening, up to the skill tree.
   window.__clearLevel = () => {
     for (let i = 0; i < 120 && game.G.phase !== 'swim'; i++) game.update(1 / 60); // you can't eat while a level fades in
@@ -501,7 +508,7 @@ async function run(browser, name, options) {
 
   // ---------- Getting eaten ----------
   const dead = await page.evaluate(() => {
-    Object.assign(__P(), { safe: 0, shields: 0, power: null }); // a drifting Bubble Shield may have been picked up earlier
+    Object.assign(__P(), { safe: 0, shields: 0, lives: 0, power: null }); // a drifting Bubble Shield or Extra Life may have been picked up earlier
     __put('grouper', 15, 0);
     __step(1);
     const dying = !__P().alive;
@@ -575,7 +582,7 @@ async function run(browser, name, options) {
   check(`${name}: with no points left, the next node can't be learned`, await page.evaluate(() => document.getElementById('learnBtn').disabled && document.getElementById('treeDetail').textContent.includes('Needs 1 point')));
   await shot('06b-tree-learned');
   await tap('#treeNext');
-  const after = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); return { phase: game.G.phase, level: game.G.level, tier: __P().tier, len: __P().len, meter: game.G.meter, screen: __onScreen(), spot: game.G.spot.name, landmark: game.G.spot.landmark, sub: document.getElementById('bannerSub').textContent }; });
+  const after = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __skipBonus(); return { phase: game.G.phase, level: game.G.level, tier: __P().tier, len: __P().len, meter: game.G.meter, screen: __onScreen(), spot: game.G.spot.name, landmark: game.G.spot.landmark, sub: document.getElementById('bannerSub').textContent }; });
   check(`${name}: Next level fades into level 2 at tier 1 with an empty meter`, after.phase === 'fadein' && after.level === 2 && after.tier === 1 && after.meter === 0, JSON.stringify(after));
   check(`${name}: on screen you're the same size across the cut`, Math.abs(after.screen / widened.screen - 1) < 0.08, `${widened.screen.toFixed(4)} -> ${after.screen.toFixed(4)}`);
   check(`${name}: level 2 is a different spot (Sandy Shallows, its own landmark)`, after.spot === 'Sandy Shallows' && after.landmark === 'grass' && after.sub.includes('2/5'), JSON.stringify(after));
@@ -595,7 +602,7 @@ async function run(browser, name, options) {
     const st = await page.evaluate(() => __clearLevel());
     if (st !== 'tree') { check(`${name}: clearing level ${lv - 1} opens the tree`, false, st); break; }
     await tap('#treeNext');
-    const info = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __step(60); return { level: game.G.level, spot: game.G.spot.name }; });
+    const info = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __skipBonus(); __step(60); return { level: game.G.level, spot: game.G.spot.name }; });
     check(`${name}: level ${lv} is ${info.spot}`, info.level === lv, JSON.stringify(info));
     await page.evaluate(() => __step(30));
     await shot(`08-level${lv}`);
@@ -685,7 +692,7 @@ async function run(browser, name, options) {
   check(`${name}: the last bite defeats it: a big bonus, then the tree`, down.phase === 'apexdown' && down.title === 'MORAY DEFEATED!' && down.bonus >= APEX_BONUS_L5 && down.bar && down.state === 'tree' && down.apexGone, JSON.stringify(down));
   check(`${name}: beating the apex gives 2 skill points (bonus + level)`, (await page.evaluate(() => game.G.points)) === pts0 + 2);
   await tap('#treeNext');
-  const loop = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); return { level: game.G.level, index: game.G.index, spot: game.G.spot.name, faster: speedAt(game.G.level) > speedAt(1), apex: !!game.G.apex }; });
+  const loop = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __skipBonus(); return { level: game.G.level, index: game.G.index, spot: game.G.spot.name, faster: speedAt(game.G.level) > speedAt(1), apex: !!game.G.apex }; });
   check(`${name}: after the Moray the reef starts over, deeper and faster`, loop.level === 6 && loop.index === 0 && loop.faster && !loop.apex, JSON.stringify(loop));
   check(`${name}: without all 5 shards the portal stays dark: same world, and the shards you found are kept`, await page.evaluate(() => game.G.world === 0 && !game.G.portal && document.getElementById('bannerSub').textContent !== ''));
 
@@ -716,7 +723,7 @@ async function run(browser, name, options) {
     const st = await page.evaluate(() => __clearLevel());
     if (st !== 'tree') { check(`${name}: clearing to the apex`, false, st); break; }
     await tap('#treeNext');
-    await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __step(40); });
+    await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __skipBonus(); __step(40); });
   }
   const portal = await page.evaluate(() => {
     for (let i = 0; i < 120 && game.G.phase !== 'swim'; i++) game.update(1 / 60);
@@ -751,7 +758,7 @@ async function run(browser, name, options) {
   await tap('[data-keep=toughSkin]'); // a third doesn't fit
   await tap('#keep [data-action=dive]');
   const world2 = await page.evaluate(() => {
-    for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1);
+    for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __skipBonus();
     const g = game.G, P = __P();
     return { state: app.state, world: g.world, owned: g.owned, shards: g.shards.size, tier: P.tier, len: Math.round(P.len), want: Math.round(fishLen(1)), title: document.getElementById('bannerTitle').textContent, where: document.getElementById('whereName').textContent };
   });
@@ -789,7 +796,7 @@ async function run(browser, name, options) {
     const st = await page.evaluate(() => __clearLevel());
     if (st !== 'tree') { check(`${name}: clearing kelp level ${lv - 1} opens the tree`, false, st); break; }
     await tap('#treeNext');
-    const info = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __step(80); return { index: game.G.index, zone: game.G.zone.name, spot: game.G.spot.name, landmark: game.G.spot.landmark }; });
+    const info = await page.evaluate(() => { for (let i = 0; i < 60 && game.G.phase !== 'fadein'; i++) __step(1); __skipBonus(); __step(80); return { index: game.G.index, zone: game.G.zone.name, spot: game.G.spot.name, landmark: game.G.spot.landmark }; });
     check(`${name}: kelp level ${lv} is ${info.spot}`, info.zone === 'Kelp Forest' && info.index === lv - 1, JSON.stringify(info));
     await shot(`16-kelp${lv}`);
   }

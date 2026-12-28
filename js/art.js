@@ -124,6 +124,7 @@ function paintFish(g, spec, variant, part = null) {
   let body = golden ? 0xf5b81f : spec.body, belly = golden ? 0xfff0a8 : spec.belly, finC = golden ? 0xffd34d : spec.fin;
   if (variant === 'giant') { body = darken(body, 0.28); belly = darken(belly, 0.18); finC = darken(finC, 0.28); }
   if (variant === 'spiny') finC = 0x9a3ad8;
+  if (variant === 'bad') { body = mix(body, 0x6fbf1f, 0.75); belly = mix(belly, 0xd9a0ff, 0.7); finC = 0x8a22d0; } // a dizzy fish: eat it and your controls flip
   const stripe = golden ? null : spec.stripe;
 
   if (want('flat')) {

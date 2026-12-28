@@ -4,6 +4,7 @@ import { Node, Vec3, makeCamera, canvas, hueShift } from './gfx.js';
 import { makeFish, makeIcons, makeWarn, bubbleImage, makeOyster, makePickup, makeShard, makePortal, makeBadge, makeAura, makeRing, setRim, makeShadows } from './art.js';
 import { makeZone, makeWreck, makeLair, floorY } from './scenery.js';
 import { createPvp } from './pvp.js';
+import { createExtras, SURFACE } from './extras.js';
 
 const FOV = 45, DEG = Math.PI / 180, TAN = Math.tan(FOV / 2 * DEG);
 const MAX_ASPECT = 2.3; // a phone held sideways fills its screen; only very wide screens get side bars
@@ -55,7 +56,7 @@ function resize() {
   view2d.style.left = `${viewLeft}px`;
   for (const id of ['hud', 'banner']) { $(id).style.left = $(id).style.right = `${viewLeft}px`; } // line up with the sea, not the window
   $('pauseBtn').style.right = `calc(${viewLeft}px + max(10px, env(safe-area-inset-right)))`;
-  $('boostBtn').style.right = `calc(${viewLeft}px + max(18px, env(safe-area-inset-right)))`;
+  for (const id of ['boostBtn', 'suckBtn']) $(id).style.right = `calc(${viewLeft}px + max(18px, env(safe-area-inset-right)))`;
   camera.aspect = viewW / viewH;
   if (G.scenery) { placeCamera(); render(); }
 }
@@ -103,7 +104,7 @@ function popup(text, x, y, kind = '') {
   const el = document.createElement('div');
   el.className = `pop ${kind}`;
   el.textContent = text;
-  el.style.left = `${viewLeft + (tmp.x + 1) / 2 * viewW}px`;
+  el.style.left = `${viewLeft + clamp((tmp.x + 1) / 2 * viewW, 70, viewW - 70)}px`; // never half off the side
   el.style.top = `${(1 - tmp.y) / 2 * viewH}px`;
   el.addEventListener('animationend', () => el.remove());
   $('pops').append(el);
@@ -135,9 +136,9 @@ function updateHud() {
   const combo = G.comboT > 0 && G.combo > 1 ? `×${Math.min(G.combo, G.stats.comboMax)}` : '';
   if (shown.score !== G.score) $('score').textContent = (shown.score = G.score).toLocaleString();
   if (shown.combo !== combo) $('combo').textContent = shown.combo = combo;
-  const where = G.pvp ? G.pvp.whereText() : `${G.world ? `World ${G.world + 1} \u00B7 ` : ''}${G.zone.name} ${G.index + 1}/${LEVELS_PER_ZONE}`;
+  const where = G.pvp ? G.pvp.whereText() : G.bonus ? `BONUS \u00B7 ${Math.ceil(Math.max(0, G.bonus.t))}s \u00B7 ${G.bonus.kind === 'race' ? `ring ${G.bonus.next}/${EXTRAS.race.gates}` : `${G.bonus.eaten} gulped`}` : `${G.world ? `World ${G.world + 1} \u00B7 ` : ''}${G.zone.name} ${G.index + 1}/${LEVELS_PER_ZONE}`;
   if (shown.where !== where) $('whereName').textContent = shown.where = where;
-  const fill = `${G.pvp ? (P.tier >= PVP.tiers ? 100 : (G.meter % PVP.perTier) / PVP.perTier * 100) : (G.meter / METER_NEED) * 100}%`; // online: progress to your next size
+  const fill = `${G.pvp ? (P.tier >= PVP.tiers ? 100 : (G.meter % PVP.perTier) / PVP.perTier * 100) : G.bonus ? Math.min(100, Math.max(0, G.bonus.t / EXTRAS[G.bonus.kind].time * 100)) : (G.meter / METER_NEED) * 100}%`; // online: progress to your next size
   if (shown.fill !== fill) $('meterFill').style.width = shown.fill = fill;
   if (shown.tier !== P.tier) { shown.tier = P.tier; updateChain(); }
   if (G.apex) { // the apex's health bar
@@ -145,7 +146,7 @@ function updateHud() {
     if (shown.boss !== w) $('bossFill').style.width = shown.boss = w;
   }
   // Once-per-level powers you still have, so you know what's left.
-  const perks = [P.power && `${PICKUPS.kinds[P.power.kind].name.toUpperCase()} ${Math.ceil(P.power.t)}s`, P.shields && `SHIELD ×${P.shields}`, P.gulps && `GULP ×${P.gulps}`, windLeft() && 'SECOND WIND'].filter(Boolean).join(' · ');
+  const perks = [P.confused > 0 && `DIZZY ${Math.ceil(P.confused)}s`, P.lives && `\u2665 \u00D7${P.lives}`, P.power && `${PICKUPS.kinds[P.power.kind].name.toUpperCase()} ${Math.ceil(P.power.t)}s`, P.shields && `SHIELD ×${P.shields}`, P.gulps && `GULP ×${P.gulps}`, windLeft() && 'SECOND WIND'].filter(Boolean).join(' · ');
   const shards = [...Array(LEVELS_PER_ZONE).keys()].map(i => (G.shards.has(i) ? '\u25C6' : '\u25C7')).join('');
   const pearls = G.pvp ? `\u25C9 ${G.pearls} pearls \u00B7 size ${P.tier}/${PVP.tiers}` : `\u25C9 ${G.pearls % PEARLS_PER_POINT}/${PEARLS_PER_POINT} \u00B7 ${shards}`; // pearls towards the next bonus skill point, and this world's shards
   if (shown.pearls !== pearls) $('pearls').textContent = shown.pearls = pearls;
@@ -159,6 +160,10 @@ function updateHud() {
     b.classList.toggle('ready', charge >= 1);
     b.dataset.n = G.stats.boostCharges > 1 ? `\u00D7${Math.floor(charge)}` : ''; // Double Dash: how many are ready
   }
+  const suckBtn = $('suckBtn'), full = P.suckCharge >= 1;
+  suckBtn.hidden = !!G.pvp || app.state !== 'playing';
+  suckBtn.style.setProperty('--charge', P.suckCharge.toFixed(2));
+  suckBtn.classList.toggle('ready', full);
   shardArrow();
   G.pvp?.hud();
 }
@@ -168,7 +173,7 @@ function updateHud() {
 function shardArrow() {
   const el = $('shardArrow');
   let show = false;
-  const target = G.portal ?? (G.apex?.mode === 'lurk' ? G.lair : G.stats.shardSense && G.phase === 'swim' ? G.shard : null);
+  const target = extras.gate() ?? G.portal ?? (G.apex?.mode === 'lurk' ? G.lair : G.stats.shardSense && G.phase === 'swim' ? G.shard : null);
   if (target) {
     tmp.set(target.x, target.y, 0).project(camera);
     if (Math.abs(tmp.x) > 0.92 || Math.abs(tmp.y) > 0.92) {
@@ -187,10 +192,11 @@ function shardArrow() {
 const G = { mode: 'menu', phase: 'swim', level: 1, zone: null, index: 0, spot: null, scenery: null, seed: 0, spawner: null, fish: [], t: 0,
   spawnT: 0, phaseT: 0, score: 0, combo: 0, comboT: 0, meter: 0, eatenBy: '', points: 0, owned: [], cls: CLASSES[0], stats: computeStats('shark', []), windUsed: 0,
   oysters: [], pickups: [], pickT: 0, pickRand: null, pearls: 0, inkT: 0, pvp: null, // pvp: the online match (js/pvp.js) while one is on
+  trial: null, bonus: null, // trial: a "try the new stuff" run (no scores saved); bonus: the bonus round you're in
   world: 0, shards: new Set(), worldPearls: 0, wreck: null, shard: null, portal: null, newWorld: false }; // shards: level indexes (0-4) whose shard you have
 
 const P = { obj: null, x: 0, y: 0, vx: 0, vy: 0, len: fishLen(1), tier: 1, face: 1, pulse: 0, safe: 0, alive: false, phase: 0, gulp: 0, boost: 0, charge: 1,
-  stun: 0, shields: 0, gulps: 0, power: null, ghost: 0, regrowT: 0, stingT: 0, aura: null }; // power: the timed power-up you have ({ kind, t })
+  stun: 0, shields: 0, gulps: 0, lives: 0, air: false, confused: 0, suckCharge: 1, glow: EXTRAS.dark.base, power: null, ghost: 0, regrowT: 0, stingT: 0, aura: null }; // power: the timed power-up you have ({ kind, t })
 G.player = P;
 function setClass(cls) { // a different kind of fish: a new model
   if (P.obj && G.cls === cls) return;
@@ -237,7 +243,7 @@ function startLevel() {
     G.lair = { x: lairX, y: -WORLD.y + 450, holes: lair.holes.map(h => ({ ...h, x: h.x + lairX })) };
   }
   G.shard = null;
-  if (G.mode === 'play' && !G.pvp && !G.shards.has(G.index)) { // already found on an earlier lap: no shard this time (none online)
+  if (G.mode === 'play' && !G.pvp && !G.bonus && !G.shards.has(G.index)) { // already found on an earlier lap: no shard this time (none online)
     const sh = makeShard();
     sh.root.position.set(wreckX + wreck.shard.x, wreck.shard.y, 0);
     G.scenery.group.add(sh.root);
@@ -250,16 +256,19 @@ function startLevel() {
   G.meter = 0;
   G.phase = 'swim';
   G.spawnT = 0;
-  placeOysters();
+  if (G.bonus) { for (const o of G.oysters) scene.remove(o.obj.root); G.oysters = []; } else placeOysters();
   removePickup();
   G.pickRand = mulberry32(hashSeed(`${G.seed}/${G.level}/pickups`));
-  G.pickT = PICKUPS.every * 0.5;
+  G.pickT = G.trial === 'tricks' ? 2 : PICKUPS.every * 0.5;
   if (G.mode === 'play') {
-    Object.assign(P, { x: 0, y: 0, vx: 0, vy: 0, tier: 1, safe: PLAYER.safe, stun: 0, shields: G.stats.shields, gulps: G.stats.gulps, power: null });
-    Object.assign(cam, { x: 0, y: 0 });
+    Object.assign(P, { x: 0, y: 0, vx: 0, vy: 0, tier: 1, safe: PLAYER.safe, stun: 0, shields: G.stats.shields, gulps: G.stats.gulps, power: null, glow: EXTRAS.dark.base });
+    if (G.bonus?.kind === 'feast') P.tier = 3; // big for the feast: nearly everything is food
+    if (G.trial === 'surface') P.y = WORLD.y - 260;
+    Object.assign(cam, { x: 0, y: P.y });
   }
   placeCamera();
-  if (!G.pvp || G.pvp.isHost) for (let i = 0; i < 8; i++) spawn(true); // online, only the host runs the sea
+  extras.level();
+  if (!G.pvp || G.pvp.isHost) for (let i = 0; i < (G.bonus?.kind === 'feast' ? 14 : 8); i++) spawn(true); // online, only the host runs the sea
 }
 function clearFish() {
   for (const f of G.fish) removeFishObj(f);
@@ -278,10 +287,10 @@ function removeFish(f) {
 const speciesAt = key => G.levelFish.find(s => s.key === key) ?? atLevel(G.zone.fish.find(s => s.key === key), G.index);
 const yawFor = face => (face > 0 ? -0.35 : -Math.PI + 0.35); // turned a little towards the camera, so you see 3D
 let fishIds = 0;
-function spawnFish(species, x, y, dir, variant = null, id = ++fishIds) {
+function spawnFish(species, x, y, dir, variant = null, id = ++fishIds, bad = false) {
   const tier = species.tier + (variant === 'giant' ? VARIANTS.giant.tier : 0);
   const f = { id, s: species, variant, tier, x, y, vx: dir * species.speed, vy: 0, dir, face: dir, len: fishLen(tier) * (species.behavior === 'puff' ? 0.9 : 1),
-    obj: makeFish(species, variant), phase: Math.random() * 6, wob: Math.random() * 6, chase: 0, rest: 0, puff: 0, puffT: -2, warn: null,
+    obj: makeFish(species, bad ? 'bad' : variant), bad, phase: Math.random() * 6, wob: Math.random() * 6, chase: 0, rest: 0, puff: 0, puffT: -2, warn: null,
     baseTier: tier, stun: 0, shrink: 0, sk: 1, stuck: 0 }; // stun: Shock power-up; shrink: Shrink power-up (one size smaller), sk: its drawn scale
   f.obj.yaw.rotation.y = yawFor(dir);
   if (G.circles) pushOut(f, f.len * SHAPE_R[species.shape], G.circles); // never born inside a rock
@@ -306,12 +315,26 @@ function spawn(inside = false, around = null) {
   }
   x0 = clamp(x0, -WORLD.x - 600, WORLD.x + 600);
   const y0 = clamp((r.y0 + r.y1) / 2 + sp.y * (r.y1 - r.y0) / 2 * 0.85, -WORLD.y + 80, WORLD.y - 80);
-  for (let i = 0; i < sp.count; i++) spawnFish(sp.species, x0 - dir * Math.random() * 160, clamp(y0 + (Math.random() - 0.5) * 140, -WORLD.y + 40, WORLD.y - 40), dir, sp.variant);
+  let species = sp.species, variant = sp.variant;
+  if (G.bonus && (G.bonus.kind === 'feast' || species.behavior === 'hunter')) { // bonus rounds: no hunters, and the feast is all food
+    const food = G.levelFish.filter(s => s.tier < 3 && !['hunter', 'jelly', 'puff'].includes(s.behavior));
+    species = food[Math.floor(G.spawner.rand() * food.length)];
+    if (variant === 'spiny') variant = null;
+  }
+  const count = G.bonus?.kind === 'feast' ? Math.max(2, sp.count) : sp.count;
+  for (let i = 0; i < count; i++) {
+    const bad = extras.makesBad() && !variant && species.tier < P.tier && !['jelly', 'puff'].includes(species.behavior) && Math.random() < EXTRAS.bad.share * (G.trial === 'tricks' ? 3 : 1);
+    spawnFish(species, x0 - dir * Math.random() * 160, clamp(y0 + (Math.random() - 0.5) * 140, -WORLD.y + 40, WORLD.y - 40), dir, variant, undefined, bad);
+  }
 }
 
 // ---------- Moving things ----------
-// Where the player wants to go, as a stick: x right, y up, length 0..1.
+// Where the player wants to go, as a stick: x right, y up, length 0..1. Dizzy (you ate a bad fish): back to front.
 function stick() {
+  const s = steer();
+  return P.confused > 0 ? { x: -s.x, y: -s.y } : s;
+}
+function steer() {
   const k = input.keys, kx = (k.has('arrowright') || k.has('d')) - (k.has('arrowleft') || k.has('a')), ky = (k.has('arrowup') || k.has('w')) - (k.has('arrowdown') || k.has('s'));
   if (kx || ky) { const m = Math.hypot(kx, ky); return { x: kx / m, y: ky / m }; }
   if (input.stick) return input.stick;
@@ -332,7 +355,7 @@ function pose(e, dt) {
   o.root.position.set(e.x, e.y, 0);
   const turn = yawFor(e.face) - o.yaw.rotation.y;
   o.yaw.rotation.y += Math.sign(turn) * Math.min(Math.abs(turn), dt * 6.5); // a steady turn, so you see it come round
-  const pitch = clamp(Math.atan2(e.vy, Math.abs(e.vx) + 20), -0.6, 0.6);
+  const steep = e.air ? 1.2 : 0.6, pitch = clamp(Math.atan2(e.vy, Math.abs(e.vx) + 20), -steep, steep);
   o.pitch.rotation.z += (pitch - o.pitch.rotation.z) * Math.min(1, dt * 5);
   o.pitch.rotation.x += (clamp(turn * 0.45, -0.7, 0.7) - o.pitch.rotation.x) * Math.min(1, dt * 8);
   const speed = Math.hypot(e.vx, e.vy);
@@ -383,10 +406,20 @@ function updatePlayer(dt) {
     if (P.stun > 0) { P.stun -= dt; speed *= 0.3; } // stung: sluggish for a moment
     if (P.power && (P.power.t -= dt) <= 0) P.power = null;
     if (P.power?.kind === 'rush') speed *= PICKUPS.kinds.rush.speed;
-    P.vx += (s.x * speed - P.vx) * Math.min(1, dt * turn);
+    const vy1 = P.vy;
+    P.vx += (s.x * speed - P.vx) * Math.min(1, dt * (P.air ? 1.5 : turn));
     P.vy += (s.y * speed - P.vy) * Math.min(1, dt * turn);
-    P.x = clamp(P.x + P.vx * dt, -WORLD.x + 40, WORLD.x - 40);
-    P.y = clamp(P.y + P.vy * dt, -WORLD.y + P.len * 0.25, WORLD.y - P.len * 0.25);
+    const top = WORLD.y - P.len * 0.25, L = EXTRAS.leap;
+    if (P.air) { // out of the water: gravity has you, the stick only nudges
+      P.vy = vy1 - L.gravity * dt;
+      P.x = clamp(P.x + P.vx * dt, -WORLD.x + 40, WORLD.x - 40);
+      P.y += P.vy * dt;
+      if (P.vy < 0 && P.y <= top) { P.air = false; P.y = top; P.vy *= 0.5; splash(); }
+    } else {
+      P.x = clamp(P.x + P.vx * dt, -WORLD.x + 40, WORLD.x - 40);
+      P.y = clamp(P.y + P.vy * dt, -WORLD.y + P.len * 0.25, top);
+      if (extras.canLeap() && P.y >= top && P.vy > L.from) { P.air = true; P.vy = clamp(P.vy * L.boost, L.min, L.max); P.boost = 0; splash(); }
+    }
     const vx0 = P.vx, vy0 = P.vy, rock = pushOut(P, P.len * SHAPE_R[G.cls.spec.shape], G.circles); // rocks: slide along them
     if (rock?.crack !== undefined && P.boost > 0) { smash(rock.crack); P.vx = vx0; P.vy = vy0; } // boosting into a cracked pillar: straight through it
   }
@@ -409,6 +442,13 @@ function updatePlayer(dt) {
     P.obj.you.position.y = 0.62;
   }
   P.obj.you.visible = P.alive && P.safe > 0 && P.safe < 50;
+}
+// Breaking the surface, going out or coming back.
+function splash() {
+  burst(P.x, SURFACE, 26, 260);
+  beep(500, 180, 0.05, 'sawtooth', 0.3);
+  boom(900, 0.05);
+  buzz(30);
 }
 // Power-up indicators on a fish (yours, other players', sea fish): a bubble for a shield, a blue glow for Rush,
 // purple for a shrunk fish, sparks over a stunned one. Built the first time one is needed.
@@ -586,10 +626,11 @@ function collide() {
 }
 // A bigger fish caught you: Spines or Second Wind save you, otherwise the run is over. Returns true if you died.
 function bitten(f) {
-  const save = P.shields > 0 ? 'SPAT OUT!' : windLeft() > 0 ? 'SECOND WIND!' : null;
+  const save = P.shields > 0 ? 'SPAT OUT!' : windLeft() > 0 ? 'SECOND WIND!' : P.lives > 0 ? 'EXTRA LIFE!' : null;
+  if (G.bonus) { P.safe = 2; return false; } // nothing can end a bonus round
   if (!save) { die(f); return true; }
-  if (P.shields > 0) P.shields--; else G.windUsed++;
-  P.safe = 2;
+  if (P.shields > 0) P.shields--; else if (windLeft() > 0) G.windUsed++; else { P.lives--; P.stun = 0; P.confused = 0; }
+  P.safe = save === 'EXTRA LIFE!' ? 3 : 2;
   const nx = (P.x - f.x) || 1, ny = P.y - f.y, m = Math.hypot(nx, ny);
   P.vx = nx / m * 700; P.vy = ny / m * 700;
   f.vx = -nx / m * 400; f.vy = -ny / m * 400; f.chase = 0; f.rest = TUNING.chaseRest;
@@ -619,7 +660,10 @@ function eat(f) {
   if (v === 'golden' && st.combos.hoarder) P.shields = Math.min(P.shields + 1, st.shields);
   if (P.boost > 0 && st.refund) P.charge = Math.min(st.boostCharges, P.charge + st.refund);
   if (st.combos.frenzyFuel && G.combo % 5 === 0) { P.charge = st.boostCharges; popup('FRENZY!', P.x, P.y + P.len, 'combo'); }
-  G.meter = G.pvp ? G.meter + grow : Math.min(METER_NEED, G.meter + grow); // online: sizes 1-5, no level clear
+  if (f.s.key === 'growfish') { // straight up a size (already full size: a big chunk of the meter)
+    grow = P.tier < 3 ? P.tier * METER_NEED / 3 - G.meter + 0.01 : EXTRAS.grow.big;
+  }
+  if (f.bad) { P.confused = EXTRAS.bad.time; popup('DIZZY!', P.x, P.y + P.len * 0.8, 'ouch'); beep(600, 500, 0.05, 'sine', 0.35); buzz(90); }
   const tag = v === 'golden' ? ' GOLD!' : '';
   popup(mult > 1 ? `+${pts} ×${mult}${tag}` : `+${pts}`, f.x, f.y + f.len * 0.4, v === 'golden' ? 'gold' : G.combo > 1 ? 'combo' : '');
   burst(f.x, f.y, 6 + Math.min(f.tier, 3) * 4);
@@ -629,7 +673,15 @@ function eat(f) {
   if (f.tier >= 2) kick(0.004);
   if (v === 'golden') jingle([1319, 1568, 2093], 60);
   buzz(15);
+  if (G.bonus) { G.bonus.eaten++; return; }
+  feed(grow);
+}
+// Food in your belly: the meter fills, you grow a size, and a full meter ends the level.
+function feed(grow) {
+  if (G.bonus) return;
+  G.meter = G.pvp ? G.meter + grow : Math.min(METER_NEED, G.meter + grow); // online: sizes 1-5, no level clear
   if (G.pvp) return G.pvp.grown();
+  if (G.phase !== 'swim') return;
   if (G.meter >= METER_NEED) return G.index === LEVELS_PER_ZONE - 1 ? startApex() : levelCleared(); // a zone's last level ends with its apex
   const t = tierFor(G.meter);
   if (t > P.tier) {
@@ -647,6 +699,7 @@ function die(f) {
   P.gulp = 0;
   G.phase = 'dying';
   G.phaseT = 1.3;
+  G.how = f.how;
   G.eatenBy = (f.variant ? `${VARIANTS[f.variant].name.toLowerCase()} ` : '') + f.s.name;
   f.vx = (P.x - f.x) * 3; // the predator lunges through you
   f.vy = (P.y - f.y) * 3;
@@ -755,9 +808,9 @@ function removePickup(p = null) {
 }
 function updatePickup(dt) {
   const host = !G.pvp || G.pvp.isHost, rain = G.pvp?.rain ? PVP.rain : 1;
-  if (host && G.phase === 'swim' && G.pickups.length < rain && (G.pickT -= dt) <= 0) {
+  if (host && !G.bonus && G.phase === 'swim' && G.pickups.length < rain && (G.pickT -= dt) <= 0) {
     G.pickT = PICKUPS.every / rain;
-    spawnPickup(rollPickup(G.pickRand));
+    spawnPickup(G.trial === 'tricks' && !P.lives && !G.pickups.length ? 'life' : rollPickup(G.pickRand, !!G.pvp));
   }
   for (const p of [...G.pickups]) {
     if (host) {
@@ -788,6 +841,7 @@ function takePickup(p) {
   buzz(40);
   if (k.time) P.power = { kind: p.kind, t: k.time };
   if (p.kind === 'shield') P.shields++;
+  if (p.kind === 'life') P.lives = Math.min(k.max, P.lives + 1);
   if (!G.pvp) pickupWorld(p.kind, P);
 }
 // Shock and Shrink: their effect on the sea around whoever took them (online, the host runs this).
@@ -1184,6 +1238,9 @@ function nextLevel() {
 // Behind the fade: everything is rescaled so the new level is built at the usual size. You and the camera shrink
 // by the same factor, so on screen nothing jumps.
 function swapLevel() {
+  const bonus = !G.bonus && !G.pvp && !G.newWorld && EXTRAS.after[G.index];
+  if (bonus) return startBonus(bonus);
+  if (G.bonus) { G.bonus = null; P.tier = 1; P.len = fishLen(3); }
   G.level++;
   const len = G.newWorld ? fishLen(1) : P.len / LEVEL_SCALE; // through a portal you start small again
   cam.dist = G.newWorld ? camDist(VIEW_H[1] * zoomMul()) : cam.dist / LEVEL_SCALE; // before startLevel, so the new fish fill the view you'll actually see
@@ -1195,6 +1252,23 @@ function swapLevel() {
 ${shardNote()}`, 2600);
   G.newWorld = false;
   jingle([392, 523, 659], 110);
+}
+// A bonus round: the level you just cleared again, without its dangers, against the clock.
+function startBonus(kind) {
+  G.bonus = { kind, t: EXTRAS[kind].time, eaten: 0, next: 0, over: false };
+  cam.dist = camDist(VIEW_H[kind === 'feast' ? 3 : 2] * zoomMul());
+  startLevel();
+  if (kind === 'race') P.tier = 2;
+  P.len = fishLen(P.tier);
+  G.phase = 'fadein';
+  G.phaseT = FADE_IN_T;
+  banner('BONUS ROUND', kind === 'feast' ? `All you can eat! No hunters: gulp as many as you can in ${EXTRAS.feast.time} seconds` : `Race the clock! Swim through all ${EXTRAS.race.gates} rings. Each one adds time`, 3000);
+  jingle([523, 784, 1047, 1568], 90);
+}
+function bonusDone() {
+  P.safe = 99;
+  G.phase = 'bonusend';
+  G.phaseT = 2.2;
 }
 // Spend skill points (from the tree screen). Returns true if it worked.
 function buy(id) {
@@ -1215,6 +1289,7 @@ function update(dt) {
   else Object.assign(cam, { x: Math.sin(G.t * 0.06) * 900, y: -380 + Math.sin(G.t * 0.11) * 120, dist: camDist(VIEW_H[2]) });
   if (!G.pvp || G.pvp.isHost) for (const f of [...G.fish]) updateFish(f, dt); // online guests get the sea from the host
   G.pvp?.update(dt);
+  if (play) extras.update(dt);
   if (G.apex) updateApex(dt);
   // Nearby fish that can eat you get a pulsing red rim. Done here so online guests, whose fish come from the host, get it too.
   for (const f of G.fish) setRim(f.obj, 0xff2020, play && P.alive && canEat(f, P) && Math.hypot(f.x - P.x, f.y - P.y) < 550 + f.len / 2 ? 0.035 + 0.015 * Math.sin(G.t * 9) : 0);
@@ -1224,15 +1299,16 @@ function update(dt) {
   if (G.portal) updatePortal(dt);
   if (play) updatePickup(dt);
   if (play) { // the camera follows you (looking a little ahead), swings with your swimming and pulls back as you grow
-    const k = Math.min(1, dt * 4), widen = G.phase === 'widen' || G.phase === 'fadeout', fight = G.phase === 'apex' || G.phase === 'apexdown';
+    const k = Math.min(1, dt * 4), widen = !G.bonus && (G.phase === 'widen' || G.phase === 'fadeout'), fight = G.phase === 'apex' || G.phase === 'apexdown';
     // Between levels it only pulls back a little; after the cut the new level carries on easing out (it's rescaled, so
     // on screen you stay the same size). The Zoom setting scales every view.
     const C = G.pvp?.watching() ?? P; // out of an online match: watch another player
     const viewTo = (widen ? VIEW_H[3] * CAMERA.widen : fight ? VIEW_H[3] * APEX.view : VIEW_H[clamp(C.tier, 1, 5)]) * zoomMul();
     cam.dist += (camDist(viewTo) - cam.dist) * Math.min(1, dt * (widen ? 2.6 : 2));
     const hw = (view.x1 - view.x0) / 2, below = cam.y - view.y0, above = view.y1 - cam.y, lim = widen ? Infinity : 1;
+    const sky = extras.canLeap() && (P.air || P.y > WORLD.y - 450) ? Math.max((view.y1 - view.y0) * 0.2, 620) : (view.y1 - view.y0) * 0.2; // near the surface, look up further
     cam.x += (clampMid(C.x + C.vx * CAMERA.lead, -WORLD.x * lim - 100 + hw, WORLD.x * lim + 100 - hw) - cam.x) * k;
-    cam.y += (clampMid(C.y + C.vy * CAMERA.lead, -WORLD.y * lim - 160 + below, WORLD.y * lim + (view.y1 - view.y0) * 0.2 - above) - cam.y) * k; // room above the surface for the HUD, so you're never under it
+    cam.y += (clampMid(C.y + C.vy * CAMERA.lead, -WORLD.y * lim - 160 + below, WORLD.y * lim + sky - above) - cam.y) * k; // room above the surface for the HUD, so you're never under it
       }
   placeCamera();
   // Fish leave when they're far off screen; new ones arrive while the sea is below its population.
@@ -1240,14 +1316,16 @@ function update(dt) {
   else {
     for (const f of [...G.fish]) if (f.x < view.x0 - 900 || f.x > view.x1 + 900 || f.y < view.y0 - 900 || f.y > view.y1 + 900) removeFish(f);
     G.spawnT -= dt;
-    if (G.spawnT <= 0 && G.fish.length < TUNING.population && ['swim', 'dying', 'fadein'].includes(G.phase)) { spawn(); G.spawnT = TUNING.spawnEvery; }
+    const feast = G.bonus?.kind === 'feast';
+    if (G.spawnT <= 0 && G.fish.length < (feast ? EXTRAS.feast.population : TUNING.population) && ['swim', 'dying', 'fadein'].includes(G.phase)) { spawn(); G.spawnT = feast ? 0.08 : TUNING.spawnEvery; }
   }
   G.comboT -= dt;
   G.inkT -= dt;
   if (G.phaseT > 0 && (G.phaseT -= dt) <= 0) {
-    if (G.phase === 'dying') runOver({ score: G.score, level: G.level, eatenBy: G.eatenBy, world: G.world + 1, shards: G.shards.size });
+    if (G.phase === 'dying') runOver({ score: G.score, level: G.level, eatenBy: G.eatenBy, how: G.how, world: G.world + 1, shards: G.shards.size });
     else if (G.phase === 'cleared') { G.phase = 'widen'; G.phaseT = WIDEN_T; }
     else if (G.phase === 'widen') { G.phase = 'tree'; openTree(); }
+    else if (G.phase === 'bonusend') { G.phase = 'fadeout'; G.phaseT = FADE_OUT_T; }
     else if (G.phase === 'fadeout') swapLevel();
     else if (G.phase === 'fadein') G.phase = 'swim';
     else if (G.phase === 'apexdown') { removeApex(); worldEnd(); }
@@ -1267,6 +1345,7 @@ function render() {
   for (const node of [...scene.children].sort((a, b) => a.order - b.order)) node.paint(ctx);
   ctx.restore();
   G.scenery.drawFront(ctx, v);
+  extras.drawDark(ctx, v);
 }
 
 // ---------- Online matches (js/pvp.js) ----------
@@ -1275,6 +1354,8 @@ function startPvpLevel(m) {
   setClass(CLASSES.find(c => c.key === m.cls) ?? CLASSES[0]);
   Object.assign(G, { mode: 'play', seed: m.seed, level: 1, world: m.world, score: 0, combo: 0, comboT: 0, points: 0, windUsed: 0, pearls: 0, shards: new Set(), worldPearls: 0, newWorld: false, owned: [], pvp: m.pvp });
   G.stats = computeStats(G.cls.key, [], true);
+  Object.assign(G, { trial: null, bonus: null });
+  P.lives = 0;
   Object.assign(P, { alive: true, gulp: 0, len: fishLen(1), pulse: 0, face: 1, boost: 0, charge: G.stats.boostCharges, ghost: 0, regrowT: 0 });
   P.obj.root.visible = true;
   cam.dist = camDist(VIEW_H[1] * zoomMul());
@@ -1285,23 +1366,37 @@ function startPvpLevel(m) {
   placeCamera();
   updateHud();
 }
+const extras = createExtras({ G, P, scene, burst, popup, banner, kick, ring, removeFish, bitten, feed, spawnFish, bonusDone, view: () => view,
+  playerR: () => P.len * SHAPE_R[G.cls.spec.shape] });
 const pvp = createPvp({ Node, Vec3, G, P, scene, cam, camera, icons, makeFish, classSpec, spawnFish, removeFish, speciesAt, spawn, rectAround, spawnPickup, removePickup,
   takePickup, takePearl, pickupWorld, smash, kick, burst, popup, banner, ring, indicate, pose, startPvpLevel, makeBadge, view: () => view, screen: () => ({ w: viewW, h: viewH, left: viewLeft }),
   toMenu: () => toMenu() });
 
 // ---------- Called by the menus (ui.js) ----------
-function startRun(seed = Math.floor(Math.random() * 1e9), classKey = 'shark') {
+// trial: try one of the newer features straight away (the menu's "Try the new stuff"). Trial runs save no scores.
+function startRun(seed = Math.floor(Math.random() * 1e9), classKey = 'shark', trial = null) {
   setClass(CLASSES.find(c => c.key === classKey) ?? CLASSES[0]);
-  Object.assign(G, { mode: 'play', seed, level: 1, score: 0, combo: 0, comboT: 0, points: 0, windUsed: 0, pearls: 0, world: 0, shards: new Set(), worldPearls: 0, newWorld: false, owned: G.cls.free ? [G.cls.free] : [] });
+  Object.assign(G, { mode: 'play', seed, level: 1, score: 0, combo: 0, comboT: 0, points: 0, windUsed: 0, pearls: 0, world: 0, shards: new Set(), worldPearls: 0, newWorld: false, owned: G.cls.free ? [G.cls.free] : [], trial, bonus: null });
+  if (trial === 'deep') G.level = 4;
+  if (trial === 'feast') G.level = 2;
+  if (trial === 'race') G.level = 4;
+  P.lives = 0;
   G.stats = computeStats(G.cls.key, G.owned);
   Object.assign(P, { alive: true, gulp: 0, len: fishLen(1), pulse: 0, face: 1, boost: 0, charge: G.stats.boostCharges, ghost: 0, regrowT: 0 });
   P.obj.root.visible = true;
   cam.dist = camDist(VIEW_H[1] * zoomMul());
   shown = {};
+  if (trial === 'feast' || trial === 'race') return startBonus(trial), updateHud();
   startLevel();
   updateHud();
-  banner(G.zone.name.toUpperCase(), `Level 1/${LEVELS_PER_ZONE} · ${G.spot.name}
-${shardNote()}`, 2600);
+  const hints = {
+    hazards: 'Mines blow up if you touch them. Currents push you. Watch for the yellow warning: a rock is falling',
+    deep: 'Eat the glowing plankton to light up more of the sea. Red dots are eyes that can see you',
+    surface: 'Swim up hard to leap out and catch insects. A red "!" means a seabird is about to dive',
+    tricks: 'SUCK pulls small fish in. The green-and-purple fish flip your controls. Grab the ♥ and the pink Grow Fish',
+  };
+  banner(trial ? 'TRY IT' : G.zone.name.toUpperCase(), trial ? hints[trial] : `Level 1/${LEVELS_PER_ZONE} · ${G.spot.name}
+${shardNote()}`, trial ? 5000 : 2600);
   jingle([392, 523, 659], 110);
 }
 function toMenu() {
@@ -1315,6 +1410,9 @@ function toMenu() {
   G.level = 1 + Math.floor(Math.random() * LEVELS_PER_ZONE); // a different reef spot behind the menu each time
   G.seed = 'menu';
   G.world = 0;
+  G.trial = null;
+  G.bonus = null;
+  P.lives = 0;
   G.stats = computeStats('shark', []);
   startLevel();
 }
@@ -1322,7 +1420,7 @@ function toMenu() {
 let last = 0;
 window.game = {
   manual: false, // the playtest sets this and steps the game itself
-  startRun, toMenu, update, render, spawnFish, speciesAt, boost, nextLevel, buy, spawnPickup, enterWorld, pvp, G, cam, camera, icons,
+  startRun, toMenu, update, render, spawnFish, speciesAt, boost, extras, suck: () => app.state === 'playing' && extras.suck(), nextLevel, buy, spawnPickup, enterWorld, pvp, G, cam, camera, icons,
   get shake() { return shake; },
   get info() { return { score: G.score, level: G.level, world: G.world, shards: G.shards.size, worldPearls: G.worldPearls, zone: G.zone.name, index: G.index, spot: G.spot.name, tier: P.tier, points: G.points, owned: G.owned, stats: G.stats, free: G.cls.free }; },
 };

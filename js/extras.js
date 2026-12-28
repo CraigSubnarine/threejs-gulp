@@ -1,0 +1,519 @@
+// Gulp! extras: sea mines, currents and falling rocks; the dark level's glow and plankton; leaps out of the water with
+// insects and diving seabirds; the suck-in; the dizzy fish and the grow fish; and the two bonus rounds. Single player
+// only: online matches and the menu's sea leave all of it off. The numbers are EXTRAS in data.js.
+import { Node, canvas, css } from './gfx.js';
+import { floorY } from './scenery.js';
+
+const TAU = Math.PI * 2;
+export const SURFACE = WORLD.y + 100; // the waterline scenery.js draws
+
+export function createExtras(api) {
+  const { G, P, scene, view, burst, popup, banner, kick, removeFish, bitten, playerR } = api;
+  const X = EXTRAS;
+  let on = {}; // which features this level has
+  let mines = [], currents = [], rocks = [], plankton = [], bugs = [], bird = null, gates = [];
+  let rockT = 0, birdT = 0, growT = 0, sucking = 0;
+  let rand = Math.random;
+  const R = (a, b) => a + rand() * (b - a);
+  const solo = () => G.mode === 'play' && !G.pvp;
+  const clearOfRocks = (x, y, r) => G.circles.every(c => Math.hypot(c.x - x, c.y - y) > c.r + r);
+
+  // ---------- A new level ----------
+  function level() {
+    rand = mulberry32(hashSeed(`${G.seed}/${G.level}/extras`));
+    mines = []; currents = []; rocks = []; plankton = []; bugs = []; bird = null; gates = [];
+    sucking = 0;
+    Object.assign(P, { air: false, confused: 0, suckCharge: 1 });
+    on = {};
+    if (!solo() || G.bonus) { on = { leap: solo() && !!G.bonus }; if (G.bonus?.kind === 'race') makeGates(); return; }
+    const t = G.trial, later = i => G.world > 0 || G.index >= i, dark = !!G.spot.dark;
+    on = {
+      currents: t === 'hazards' || later(1),
+      mines: t === 'hazards' || later(2),
+      rocks: !dark && (t === 'hazards' || later(3)),
+      dark, leap: !dark,
+      birds: !dark && (t === 'surface' || later(1)),
+      bad: t === 'tricks' || later(1),
+      grow: true,
+    };
+    if (on.mines) placeMines(t === 'hazards');
+    if (on.currents) placeCurrents(t === 'hazards');
+    rockT = t === 'hazards' ? 2 : 6;
+    birdT = 2;
+    growT = t === 'tricks' ? 1.5 : X.grow.first;
+  }
+
+  function placeMines(near) {
+    const spots = near ? [{ x: 260, y: -270 }, { x: -520, y: 80 }, { x: 900, y: -100 }] : [];
+    const want = X.mine.count + spots.length;
+    for (let i = 0; i < 200 && spots.length < want; i++) {
+      const x = R(-WORLD.x + 700, WORLD.x - 700), y = R(-WORLD.y + 250, WORLD.y - 400);
+      if (Math.abs(x) < 900 || Math.abs(x - G.wreck.x) < 1100 || (G.lair && Math.abs(x - G.lair.x) < 1500)) continue;
+      if (spots.every(m => Math.hypot(m.x - x, m.y - y) > 600) && clearOfRocks(x, y, 140)) spots.push({ x, y });
+    }
+    mines = spots.map(s => ({ x: s.x, y0: s.y, y: s.y, phase: R(0, TAU), live: true }));
+  }
+  function placeCurrents(near) {
+    if (near) currents.push({ x: 0, y: 420, w: 1700, h: 300, dir: 1 });
+    for (let i = 0; i < X.current.count; i++) {
+      const w = R(1400, 2200), h = R(260, 360), side = i % 2 ? 1 : -1;
+      currents.push({ x: side * R(900 + w / 2, WORLD.x - w / 2), y: R(-WORLD.y + 500, WORLD.y - 450), w, h, dir: rand() < 0.5 ? -1 : 1 });
+    }
+  }
+  function makeGates() {
+    let x = 280, y = 0;
+    for (let i = 0; i < X.race.gates; i++) {
+      for (let k = 0; k < 40; k++) {
+        const ty = Math.max(-750, Math.min(850, y + R(-450, 450)));
+        if (clearOfRocks(x, ty, 130) || k === 39) { y = ty; break; }
+      }
+      while (!clearOfRocks(x, y, 130) && y < WORLD.y - 200) y += 60;
+      gates.push({ x, y });
+      x += X.race.spacing;
+    }
+  }
+
+  // ---------- Each frame ----------
+  function update(dt) {
+    if (!solo()) return;
+    const swim = G.phase === 'swim', playing = swim && P.alive, boss = G.phase === 'apex' || G.phase === 'apexdown';
+    if (P.confused > 0) P.confused -= dt;
+    P.suckCharge = Math.min(1, P.suckCharge + (sucking > 0 ? 0 : dt / X.suck.recharge));
+    if (sucking > 0) { sucking -= dt; suckPull(dt); }
+    if (on.mines) updateMines(playing);
+    if (on.currents && !boss) updateCurrents(dt);
+    if (on.rocks && !boss) updateRocks(dt, playing);
+    if (on.dark) updatePlankton(dt, playing);
+    if (on.leap && !boss) updateBugs(dt, playing);
+    if (on.birds && !boss) updateBird(dt, playing); else bird = null;
+    if (on.grow && playing && (growT -= dt) <= 0) spawnGrow();
+    if (G.bonus) updateBonus(dt);
+  }
+
+  function updateMines(playing) {
+    for (const m of mines) {
+      if (!m.live) continue;
+      m.y = m.y0 + Math.sin(G.t * 1.2 + m.phase) * 14;
+      if (playing && P.safe <= 0 && Math.hypot(P.x - m.x, P.y - m.y) < X.mine.r + playerR() * 0.7) explode(m);
+    }
+  }
+  function explode(m) {
+    m.live = false;
+    burst(m.x, m.y, 40, 460);
+    api.ring(m.x, m.y, X.mine.blast, 0xffb347);
+    boom(700, 0.16);
+    sample('bite', 1, 0.5);
+    kick(0.03);
+    buzz(220);
+    for (const f of [...G.fish]) if (Math.hypot(f.x - m.x, f.y - m.y) < X.mine.blast) { burst(f.x, f.y, 8, 160); removeFish(f); }
+    bitten({ s: { name: 'sea mine' }, how: 'Blown up by a sea mine', x: m.x, y: m.y });
+  }
+
+  const inCurrent = (c, x, y) => Math.abs(x - c.x) < c.w / 2 && Math.abs(y - c.y) < c.h / 2;
+  function updateCurrents(dt) {
+    for (const c of currents) {
+      const push = e => { // strongest in the middle, fading out at the ends
+        if (!inCurrent(c, e.x, e.y)) return false;
+        const fade = Math.min(1, (c.w / 2 - Math.abs(e.x - c.x)) / 250 + 0.25);
+        e.x += c.dir * X.current.speed * fade * dt;
+        return true;
+      };
+      if (P.alive && !P.air && push(P)) pushOut(P, playerR(), G.circles);
+      for (const f of G.fish) push(f);
+    }
+  }
+
+  function updateRocks(dt, playing) {
+    if (playing && (rockT -= dt) <= 0) {
+      rockT = R(X.rock.every[0], X.rock.every[1]);
+      const x = Math.max(-WORLD.x + 100, Math.min(WORLD.x - 100, P.x + P.vx * 0.9 + R(-160, 160)));
+      rocks.push({ x, y: Math.min(SURFACE - 80, view().y1 - 340), r: R(55, 85), vy: 0, warn: X.rock.warn, spin: R(0, TAU), turn: R(-2, 2), hit: false });
+      beep(150, 300, 0.04, 'sawtooth', 0.5);
+    }
+    for (const k of [...rocks]) {
+      if (k.warn > 0) { k.warn -= dt; continue; }
+      k.vy = Math.max(-X.rock.speed, k.vy - 900 * dt);
+      k.y += k.vy * dt;
+      k.spin += k.turn * dt;
+      if (playing && !k.hit && P.safe <= 0 && Math.hypot(P.x - k.x, P.y - k.y) < k.r + playerR()) { // a knock, not the end of the run
+        k.hit = true;
+        P.stun = X.rock.stun * G.stats.stun;
+        P.vy = -600;
+        G.meter = Math.max(P.tier > 1 ? (P.tier - 1) * METER_NEED / 3 : 0, G.meter - X.rock.lose); // you never shrink a size
+        popup('BONK!', P.x, P.y + P.len * 0.8, 'ouch');
+        boom(250, 0.1);
+        kick(0.018);
+        buzz(120);
+      }
+      for (const f of [...G.fish]) if (f.tier <= 1 && Math.hypot(f.x - k.x, f.y - k.y) < k.r) { burst(f.x, f.y, 8, 120); removeFish(f); }
+      const rock = G.circles.some(c => Math.hypot(c.x - k.x, c.y - k.y) < c.r + k.r * 0.5);
+      if (k.y < floorY(k.x) + k.r * 0.6 || rock) {
+        burst(k.x, k.y, 18, 240);
+        if (Math.abs(k.x - P.x) < 900) boom(160, 0.06);
+        rocks.splice(rocks.indexOf(k), 1);
+      }
+    }
+  }
+
+  // ---------- The dark level ----------
+  function updatePlankton(dt, playing) {
+    P.glow = Math.max(X.dark.base, (P.glow ?? X.dark.base) - X.dark.fade * dt);
+    for (const p of [...plankton]) if (Math.hypot(p.x - P.x, p.y - P.y) > 2200) plankton.splice(plankton.indexOf(p), 1);
+    for (let i = 0; i < 4 && plankton.length < X.dark.plankton; i++) {
+      const x = P.x + R(-1500, 1500), y = R(-WORLD.y + 100, WORLD.y - 100);
+      if (Math.abs(x) < WORLD.x && Math.abs(y - P.y) < 1200 && clearOfRocks(x, y, 30)) plankton.push({ x, y, phase: R(0, TAU) });
+    }
+    for (const p of [...plankton]) {
+      p.x += Math.sin(G.t * 0.9 + p.phase) * 14 * dt;
+      p.y += Math.cos(G.t * 0.7 + p.phase) * 14 * dt;
+      if (playing && Math.hypot(p.x - P.x, p.y - P.y) < playerR() + 34) {
+        plankton.splice(plankton.indexOf(p), 1);
+        P.glow = Math.min(X.dark.max, P.glow + X.dark.gain);
+        G.score += 5 * G.level;
+        beep(1500 + rand() * 500, 60, 0.03, 'sine', 1.5);
+      }
+    }
+  }
+
+  // ---------- Above the water ----------
+  function updateBugs(dt, playing) {
+    for (const b of [...bugs]) if (Math.abs(b.x - P.x) > 1700) bugs.splice(bugs.indexOf(b), 1);
+    while (bugs.length < X.bugs.count) {
+      const far = bugs.length >= X.bugs.count / 2 && G.t > 1;
+      const x = P.x + (far ? (rand() < 0.5 ? -1 : 1) * R(900, 1500) : R(-800, 800));
+      bugs.push({ x, y0: SURFACE + R(50, 300), y: SURFACE + 100, v: R(30, 90) * (rand() < 0.5 ? -1 : 1), phase: R(0, TAU) });
+    }
+    for (const b of [...bugs]) {
+      b.x += b.v * dt;
+      b.y = b.y0 + Math.sin(G.t * 3 + b.phase) * 28;
+      if (playing && Math.hypot(b.x - P.x, b.y - P.y) < playerR() * G.stats.reach + 40) eatBug(b);
+    }
+  }
+  function eatBug(b) {
+    bugs.splice(bugs.indexOf(b), 1);
+    const pts = X.bugs.points * G.level;
+    G.score += pts;
+    popup(`BUG +${pts}`, b.x, b.y, 'combo');
+    burst(b.x, b.y, 8, 90);
+    beep(900, 70, 0.06, 'square', 1.5);
+    sample('eat', 0.4, 1.6);
+    P.pulse = 1;
+    api.feed(GROW[0] * G.stats.growth);
+  }
+  function updateBird(dt, playing) {
+    const near = P.air || P.y > WORLD.y - 320;
+    if (!bird) {
+      if (playing && near && (birdT -= dt) <= 0) {
+        const side = rand() < 0.5 ? -1 : 1;
+        const v = view(), y = Math.max(SURFACE + 20, Math.min(SURFACE + 420, v.y1 - 480)); // low enough to be on screen
+        bird = { x: P.x + side * Math.min(340, (v.x1 - v.x0) * 0.36), y, mode: 'warn', t: X.bird.warn, vx: -side * 60, vy: 0 };
+        beep(1600, 130, 0.06, 'square', 1.4);
+      }
+      return;
+    }
+    const b = bird;
+    b.t -= dt;
+    if (b.mode === 'warn') {
+      b.x += b.vx * dt;
+      b.y += Math.sin(G.t * 8) * 30 * dt;
+      if (b.t <= 0) { // it commits to where you are now: move!
+        const tx = P.x, ty = Math.max(WORLD.y - 260, P.y), d = Math.hypot(tx - b.x, ty - b.y) || 1;
+        Object.assign(b, { mode: 'dive', vx: (tx - b.x) / d * X.bird.speed, vy: (ty - b.y) / d * X.bird.speed, low: ty });
+        beep(700, 260, 0.05, 'sawtooth', 0.6);
+      }
+    } else {
+      if (b.mode === 'dive' && b.y <= b.low) { b.mode = 'rise'; b.vy = X.bird.speed * 0.8; b.vx *= 0.6; burst(b.x, SURFACE, 16, 220); }
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.mode === 'rise' && b.y > SURFACE + 700) { bird = null; birdT = R(X.bird.every[0], X.bird.every[1]); return; }
+    }
+    if (b.mode !== 'warn' && playing && P.safe <= 0 && Math.hypot(P.x - b.x, P.y - b.y) < playerR() + 55) {
+      b.mode = 'rise'; b.vy = X.bird.speed * 0.8;
+      bitten({ s: { name: 'seabird' }, how: 'Snatched by a seabird', x: b.x, y: b.y });
+    }
+  }
+
+  // ---------- The suck-in ----------
+  function suck() {
+    if (!solo() || !P.alive || P.suckCharge < 1 || sucking > 0 || G.phase !== 'swim') return;
+    sucking = X.suck.time;
+    P.suckCharge = 0;
+    beep(160, 500, 0.07, 'sawtooth', 3.5);
+    buzz(40);
+  }
+  const suckRange = () => X.suck.range + P.len * 2;
+  // In front of you: a cone that widens with distance.
+  function inCone(e) {
+    const dx = (e.x - P.x) * P.face, dy = e.y - P.y;
+    return dx > -P.len * 0.2 && Math.hypot(dx, dy) < suckRange() && Math.abs(dy) < P.len * 0.5 + Math.max(0, dx) * 0.7;
+  }
+  function suckPull(dt) {
+    const mx = P.x + P.face * P.len * 0.35, my = P.y;
+    const pull = (e, k = 1) => {
+      const dx = mx - e.x, dy = my - e.y, d = Math.hypot(dx, dy) || 1, step = Math.min(d, X.suck.pull * k * dt);
+      e.x += dx / d * step;
+      e.y += dy / d * step;
+    };
+    for (const f of G.fish) if (f.s.behavior !== 'jelly' && canEat(P, f) && inCone(f)) pull(f);
+    for (const b of bugs) if (inCone(b)) { pull(b); b.y0 = b.y; }
+    for (const p of plankton) if (inCone(p)) pull(p);
+  }
+
+  // ---------- The grow fish ----------
+  function spawnGrow() {
+    growT = G.trial === 'tricks' ? 9 : X.grow.every;
+    if (G.fish.some(f => f.s.key === 'growfish')) return;
+    const side = P.x + 700 > WORLD.x ? -1 : rand() < 0.5 ? -1 : 1, v = view();
+    const x = P.x + side * Math.min(650, (v.x1 - v.x0) * 0.32), y = Math.max(-WORLD.y + 200, Math.min(WORLD.y - 200, P.y + R(-200, 200)));
+    const f = api.spawnFish({ ...X.grow.fish, tier: 0, rank: 2 * G.index }, x, y, -side);
+    f.shine = true;
+    popup('GROW FISH!', x, y + 90, 'gold');
+    jingle([988, 1319, 1760], 60);
+  }
+
+  // ---------- Bonus rounds ----------
+  function updateBonus(dt) {
+    const b = G.bonus;
+    if (G.phase !== 'swim' || b.over) return;
+    b.t -= dt;
+    if (b.kind === 'race') {
+      const g = gates[b.next];
+      if (g && Math.hypot(P.x - g.x, P.y - g.y) < X.race.r + playerR() * 0.5) {
+        b.next++;
+        b.t += X.race.add;
+        const pts = X.race.points * G.level;
+        G.score += pts;
+        popup(`+${X.race.add}s  +${pts}`, g.x, g.y + X.race.r, 'gold');
+        burst(g.x, g.y, 20, 260);
+        jingle([784, 1175], 50);
+        P.charge = G.stats.boostCharges; // every ring refills your boost
+        if (b.next >= gates.length) return finishBonus(true);
+      }
+    }
+    if (b.t <= 0) finishBonus(false);
+  }
+  function finishBonus(won) {
+    const b = G.bonus;
+    b.over = true;
+    let title, sub;
+    if (b.kind === 'race') {
+      const bonus = won ? Math.round(b.t * X.race.perSecond) * G.level : 0;
+      G.score += bonus;
+      title = won ? 'FINISHED!' : 'TIME\'S UP!';
+      sub = won ? `All ${gates.length} rings · +${bonus.toLocaleString()} for ${b.t.toFixed(1)}s to spare` : `${b.next}/${gates.length} rings`;
+    } else {
+      const bonus = b.eaten * X.feast.perFish * G.level;
+      G.score += bonus;
+      title = 'FEAST OVER!';
+      sub = `${b.eaten} fish gulped · +${bonus.toLocaleString()}`;
+    }
+    banner(title, sub, 2400);
+    jingle([523, 659, 784, 1047], 90);
+    api.bonusDone();
+  }
+
+  // ---------- Drawing ----------
+  const line = (g, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.stroke(); };
+  const blob = (g, x, y, rx, ry, fill, rot = 0) => { g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, TAU); g.fillStyle = fill; g.fill(); };
+
+  scene.add(new Node(g => { // currents: streaks sliding along the band, arrows showing the way
+    g.lineCap = g.lineJoin = 'round';
+    const v = view();
+    for (const c of currents) {
+      if (!on.currents || c.x + c.w / 2 < v.x0 || c.x - c.w / 2 > v.x1) continue;
+      const band = g.createLinearGradient(0, c.y - c.h / 2, 0, c.y + c.h / 2);
+      band.addColorStop(0, 'rgba(180,240,255,0)'); band.addColorStop(0.5, 'rgba(180,240,255,0.14)'); band.addColorStop(1, 'rgba(180,240,255,0)');
+      g.fillStyle = band;
+      g.fillRect(c.x - c.w / 2, c.y - c.h / 2, c.w, c.h);
+      for (let i = 0; i < 16; i++) {
+        const u = ((i * 0.618 + G.t * X.current.speed * 1.5 / c.w) % 1), x = c.x + c.dir * (u - 0.5) * c.w, y = c.y + ((i * 0.377) % 1 - 0.5) * c.h * 0.8;
+        g.globalAlpha = Math.sin(u * Math.PI) * 0.75;
+        g.beginPath(); g.moveTo(x - c.dir * 110, y); g.quadraticCurveTo(x - c.dir * 55, y + Math.sin(G.t * 3 + i) * 14, x, y); line(g, '#e8fbff', 7);
+        if (i % 3 === 0) { g.beginPath(); g.moveTo(x - c.dir * 28, y + 24); g.lineTo(x + c.dir * 6, y); g.lineTo(x - c.dir * 28, y - 24); line(g, '#ffffff', 9); }
+      }
+      g.globalAlpha = 1;
+    }
+  }, 8));
+
+  function drawMine(g, m) {
+    const r = X.mine.r, floor = floorY(m.x);
+    g.lineCap = 'round';
+    g.setLineDash([16, 12]);
+    g.beginPath(); g.moveTo(m.x, m.y - r); g.quadraticCurveTo(m.x + Math.sin(G.t + m.phase) * 30, (m.y + floor) / 2, m.x, floor); line(g, '#2b3a44', 11);
+    g.setLineDash([]);
+    g.save();
+    g.translate(m.x, m.y);
+    for (let i = 0; i < 8; i++) { // horns
+      g.save(); g.rotate(i * TAU / 8 + 0.3);
+      g.beginPath(); g.moveTo(-13, r - 8); g.lineTo(-7, r + 24); g.lineTo(7, r + 24); g.lineTo(13, r - 8); g.closePath();
+      g.fillStyle = '#56646e'; g.fill(); line(g, '#0a1c2c', 6);
+      blob(g, 0, r + 26, 9, 9, '#c9d2d8');
+      g.restore();
+    }
+    const metal = g.createRadialGradient(-r * 0.35, r * 0.4, r * 0.1, 0, 0, r);
+    metal.addColorStop(0, '#8e9ca6'); metal.addColorStop(1, '#27333c');
+    blob(g, 0, 0, r, r, metal); line(g, '#0a1c2c', 8);
+    blob(g, 0, 0, 17, 17, G.t * 2 % 1 < 0.5 ? '#ff4b3a' : '#7a1d16'); line(g, '#0a1c2c', 5);
+    g.restore();
+  }
+  scene.add(new Node(g => { const v = view(); for (const m of mines) if (m.live && m.x > v.x0 - 200 && m.x < v.x1 + 200) drawMine(g, m); }, 25));
+
+  scene.add(new Node(g => { // falling rocks, and the "!" where one is about to come from
+    for (const k of rocks) {
+      g.save();
+      g.translate(k.x, k.y);
+      if (k.warn > 0) {
+        if (G.t * 7 % 1 < 0.65) {
+          g.beginPath(); g.moveTo(0, 46); g.lineTo(52, -40); g.lineTo(-52, -40); g.closePath(); g.fillStyle = '#ffd23b'; g.fill(); line(g, '#0a1c2c', 9);
+          g.fillStyle = '#0a1c2c'; g.fillRect(-6, -10, 12, 36); g.fillRect(-6, -30, 12, 12);
+        }
+      } else {
+        g.rotate(k.spin);
+        const pts = [1, 0.86, 1.08, 0.94, 0.82, 1.1, 0.9, 1.04, 0.84, 1, 0.92].map((s, i, all) => [Math.cos(i * TAU / all.length) * k.r * s, Math.sin(i * TAU / all.length) * k.r * s]);
+        const outline = () => { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); };
+        const stone = g.createRadialGradient(-k.r * 0.3, k.r * 0.4, k.r * 0.1, 0, 0, k.r * 1.2);
+        stone.addColorStop(0, '#a9bcc8'); stone.addColorStop(1, '#3f5666');
+        outline(); g.fillStyle = stone; g.fill(); line(g, '#0a1c2c', 9);
+        for (const [dx, dy, rr] of [[0.35, 0.2, 0.17], [-0.3, -0.35, 0.22], [-0.45, 0.25, 0.1], [0.25, -0.45, 0.12]]) blob(g, dx * k.r, dy * k.r, rr * k.r, rr * k.r * 0.8, 'rgba(20,40,54,0.45)');
+        g.beginPath(); g.moveTo(-k.r * 0.6, -k.r * 0.05); g.lineTo(-k.r * 0.1, k.r * 0.05); g.lineTo(k.r * 0.05, -k.r * 0.2); g.lineTo(k.r * 0.45, -k.r * 0.18); line(g, '#1f3442', 6);
+      }
+      g.restore();
+    }
+  }, 50));
+
+  scene.add(new Node(g => { // insects: little bodies with buzzing wings
+    for (const b of bugs) {
+      g.save();
+      g.translate(b.x, b.y);
+      g.scale(Math.sign(b.v) || 1, 1);
+      const flap = Math.abs(Math.sin(G.t * 28 + b.phase));
+      for (const s of [-1, 1]) { blob(g, s * 7 - 4, 12 + flap * 6, 9, 20 * (0.5 + flap * 0.5), 'rgba(235,250,255,0.85)', s * 0.6); line(g, '#31566a', 2.5); }
+      blob(g, -12, 0, 17, 9, '#2f9f6a'); line(g, '#0a1c2c', 4);
+      blob(g, 7, 2, 11, 11, '#20303a'); line(g, '#0a1c2c', 3);
+      blob(g, 12, 6, 4, 4, '#ff5a4a');
+      g.restore();
+    }
+  }, 52));
+
+  scene.add(new Node(g => { // the seabird
+    const b = bird;
+    if (!b) return;
+    if (b.mode === 'warn' && G.t * 8 % 1 < 0.7) {
+      blob(g, b.x, b.y + 110, 34, 34, '#ff3b3b'); line(g, '#ffffff', 6);
+      g.fillStyle = '#fff'; g.fillRect(b.x - 5, b.y + 104, 10, 28); g.fillRect(b.x - 5, b.y + 88, 10, 10);
+    }
+    g.save();
+    g.translate(b.x, b.y);
+    const dir = Math.sign(b.vx) || 1;
+    g.scale(dir, 1);
+    if (b.mode === 'dive') g.rotate(Math.atan2(b.vy, Math.abs(b.vx)));
+    const flap = b.mode === 'dive' ? -0.9 : Math.sin(G.t * 9);
+    const wing = (back, fill) => {
+      g.save(); g.translate(back ? 6 : -4, 6); g.rotate(back ? 0.2 : 0);
+      g.beginPath(); g.moveTo(18, 0); g.quadraticCurveTo(-6, 50 * flap + 34, -74, 66 * flap + 14); g.quadraticCurveTo(-38, 14 * flap, -26, -6); g.closePath();
+      g.fillStyle = fill; g.fill(); line(g, '#0a1c2c', 6);
+      g.restore();
+    };
+    wing(true, '#8fa3b0');
+    g.beginPath(); g.moveTo(-44, 4); g.lineTo(-88, 20); g.lineTo(-84, -14); g.closePath(); g.fillStyle = '#dfe8ee'; g.fill(); line(g, '#0a1c2c', 6);
+    blob(g, 0, 0, 56, 27, '#f6f9fb'); line(g, '#0a1c2c', 6);
+    blob(g, 46, 16, 24, 22, '#f6f9fb'); line(g, '#0a1c2c', 6);
+    g.beginPath(); g.moveTo(64, 22); g.lineTo(108, 8); g.lineTo(96, 0); g.lineTo(64, 8); g.closePath(); g.fillStyle = '#ffb324'; g.fill(); line(g, '#0a1c2c', 5);
+    blob(g, 53, 23, 5.5, 5.5, '#0a1c2c');
+    g.beginPath(); g.moveTo(42, 34); g.lineTo(66, 28); line(g, '#0a1c2c', 5); // a cross brow
+    wing(false, '#b9c8d2');
+    g.restore();
+  }, 58));
+
+  scene.add(new Node(g => { // the suck-in's swirl, and the sparkle round a grow fish
+    for (const f of G.fish) {
+      if (!f.shine) continue;
+      const r = f.len * 0.75 + Math.sin(G.t * 6) * 6;
+      g.beginPath(); g.arc(f.x, f.y, r, 0, TAU); g.setLineDash([22, 18]); g.lineDashOffset = -G.t * 60; line(g, '#ffe066', 7); g.setLineDash([]);
+    }
+    if (sucking <= 0) return;
+    const mx = P.x + P.face * P.len * 0.4, range = suckRange();
+    g.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const u = 1 - (G.t * 2.4 + i / 9) % 1, a = (i % 3 - 1) * 0.42 + Math.sin(i * 2.7) * 0.12;
+      const x = mx + P.face * Math.cos(a) * range * u, y = P.y + Math.sin(a) * range * u, len = 70 * u + 20;
+      g.globalAlpha = 0.85 * Math.min(1, (1 - u) * 4, u * 6);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + P.face * Math.cos(a) * len, y + Math.sin(a) * len); line(g, '#eafcff', 8);
+    }
+    g.globalAlpha = 1;
+  }, 46));
+
+  scene.add(new Node(g => { // the race's rings
+    if (G.bonus?.kind !== 'race') return;
+    gates.forEach((gate, i) => {
+      if (i < G.bonus.next) return;
+      const now = i === G.bonus.next, r = X.race.r * (now ? 1 + Math.sin(G.t * 7) * 0.05 : 1);
+      g.globalAlpha = now ? 1 : 0.45;
+      g.beginPath(); g.ellipse(gate.x, gate.y, r * 0.55, r, 0, 0, TAU); line(g, '#0a1c2c', 34); line(g, now ? '#ffd23b' : '#e8fbff', 22);
+      g.globalAlpha = 1;
+    });
+  }, 24));
+
+  scene.add(new Node(g => { // dizzy: stars circling your head
+    if (!(P.confused > 0) || !P.alive) return;
+    for (let i = 0; i < 4; i++) {
+      const a = G.t * 5 + i * TAU / 4, x = P.x + P.face * P.len * 0.15 + Math.cos(a) * P.len * 0.42, y = P.y + P.len * 0.42 + Math.sin(a) * P.len * 0.12, s = P.len * 0.09;
+      g.beginPath();
+      for (let k = 0; k < 10; k++) { const q = k * TAU / 10 + Math.PI / 2, d = k % 2 ? s * 0.45 : s; g[k ? 'lineTo' : 'moveTo'](x + Math.cos(q) * d, y + Math.sin(q) * d); }
+      g.closePath(); g.fillStyle = i % 2 ? '#b9ff4a' : '#e0a0ff'; g.fill(); line(g, '#2a0a3a', 3);
+    }
+  }, 62));
+
+  // Round gradients, painted once and stretched to size.
+  const pictures = new Map();
+  function picture(key, inner, stops) {
+    if (pictures.has(key)) return pictures.get(key);
+    const c = canvas(128, 128), g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, inner, 64, 64, 64);
+    for (const [at, color] of stops) grad.addColorStop(at, color);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    pictures.set(key, c);
+    return c;
+  }
+
+  // Over everything, on the dark level: black, except round your glow, and whatever makes its own light.
+  function drawDark(g, v) {
+    if (!on.dark || !solo()) return;
+    const sx = x => v.w / 2 + (x - v.x) * v.px, sy = y => v.h / 2 - (y - v.y) * v.px;
+    // The dark is one small picture with a clear middle, stretched round you, and flat black outside it (cheap on phones).
+    const x = sx(P.x), y = sy(P.y), r = Math.ceil(((P.glow ?? X.dark.base) + P.len * 0.5) * v.px);
+    g.fillStyle = 'rgb(1,4,10)';
+    if (y - r > 0) g.fillRect(0, 0, v.w, y - r + 1);
+    if (y + r < v.h) g.fillRect(0, y + r - 1, v.w, v.h - y - r + 1);
+    if (x - r > 0) g.fillRect(0, y - r, x - r + 1, r * 2);
+    if (x + r < v.w) g.fillRect(x + r - 1, y - r, v.w - x - r + 1, r * 2);
+    g.drawImage(picture('dark', 0, [[0.3, 'rgba(1,4,10,0)'], [0.65, 'rgba(1,4,10,0.55)'], [1, 'rgba(1,4,10,1)']]), x - r, y - r, r * 2, r * 2);
+    const light = (wx, wy, rad, color) => {
+      const X_ = sx(wx), Y = sy(wy), s = rad * v.px;
+      if (X_ < -s || X_ > v.w + s || Y < -s || Y > v.h + s) return;
+      g.drawImage(picture(color, 0, [[0, css(color, 1)], [0.3, css(color, 0.45)], [1, css(color, 0)]]), X_ - s, Y - s, s * 2, s * 2);
+    };
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    light(P.x, P.y, P.len * 1.1, 0x123a44);
+    for (const p of plankton) light(p.x, p.y, 30 + Math.sin(G.t * 4 + p.phase) * 7, 0x7dffd8);
+    for (const m of mines) if (m.live && G.t * 2 % 1 < 0.5) light(m.x, m.y, 46, 0xff3b2a);
+    for (const f of G.fish) if (canEat(f, P) && f.s.behavior !== 'jelly') light(f.x + f.face * f.len * 0.32, f.y + f.len * 0.07, f.len * 0.09 + 12, 0xff3030); // a hunter's eye
+    for (const f of G.fish) if (f.s.behavior === 'jelly') light(f.x, f.y, f.len * 0.6, 0x6a4aa0);
+    for (const q of G.pickups) light(q.x, q.y, 80, 0x3a90b0);
+    if (G.shard) light(G.shard.x, G.shard.y, 90, 0x3fc8ff);
+    for (const f of G.fish) if (f.shine) light(f.x, f.y, f.len, 0x907020);
+    g.restore();
+  }
+
+  return {
+    level, update, suck, drawDark,
+    canLeap: () => !!on.leap && solo(),
+    makesBad: () => !!on.bad && solo() && !G.bonus,
+    gate: () => (G.bonus?.kind === 'race' && !G.bonus.over ? gates[G.bonus.next] : null),
+    get on() { return on; },
+    get sucking() { return sucking > 0; },
+    get list() { return { mines, currents, rocks, plankton, bugs, bird, gates }; },
+    set bird(b) { bird = b; },
+  };
+}

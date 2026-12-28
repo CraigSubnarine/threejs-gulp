@@ -15,6 +15,7 @@ const progress = { bestLevel: best.level, bestScore: best.score, ...store.get('g
 const unlockedClasses = () => CLASSES.filter(c => classUnlocked(c, progress)).map(c => c.key);
 // Called by the game as you clear levels, so a class can unlock mid-run.
 function noteProgress({ level = 0, score = 0, apex = false, portal = false }) {
+  if (window.game?.G.trial) return; // trying a feature isn't a real run
   progress.bestLevel = Math.max(progress.bestLevel, level);
   progress.bestScore = Math.max(progress.bestScore, score);
   if (apex) progress.apexBeaten = true;
@@ -100,6 +101,7 @@ function showScreen(id) {
   const playing = app.state === 'playing';
   $('pauseBtn').hidden = !playing;
   $('boostBtn').hidden = !playing;
+  $('suckBtn').hidden = !playing || !!window.game?.pvp.match;
   $('hud').hidden = !(playing || app.state === 'paused');
   if (!playing) endStick();
 }
@@ -133,10 +135,10 @@ function pickClass(key) {
 }
 // Called once the game module has loaded.
 function gameReady() { updateMain(); }
-function startRun() {
+function startRun(trial = null) {
   if (!window.game) return;
   app.state = 'playing';
-  game.startRun(undefined, settings.cls);
+  game.startRun(undefined, settings.cls, trial);
   showScreen(null);
   document.activeElement?.blur();
 }
@@ -487,16 +489,16 @@ async function postRun(score) {
   $('overRank').textContent = me ? `Leaderboard: #${me.rank} of ${me.of} players` : posted ? '' : "Offline: your score will post next time you're connected.";
 }
 // Called by the game when you get eaten.
-function runOver({ score, level, eatenBy, world = 1, shards = 0 }) {
+function runOver({ score, level, eatenBy, how, world = 1, shards = 0 }) {
   const before = unlockedClasses();
   noteProgress({ level, score });
-  const isBest = score > best.score;
+  const trial = game.G.trial, isBest = !trial && score > best.score;
   if (isBest) {
     best = { score, level };
     store.set('gulp-best', best);
   }
   app.state = 'over';
-  const how = eatenBy ? `Gulped by ${/^[aeiou]/i.test(eatenBy) ? 'an' : 'a'} ${eatenBy}` : 'You ended the run';
+  how ??= eatenBy ? `Gulped by ${/^[aeiou]/i.test(eatenBy) ? 'an' : 'a'} ${eatenBy}` : 'You ended the run';
   $('overWho').textContent = `${how} on level ${level}, in world ${world} (${shards}/${LEVELS_PER_ZONE} shards).`;
   $('overScore').textContent = `Score ${score.toLocaleString()}`;
   $('overBest').textContent = isBest ? 'New best!' : `Best: ${best.score.toLocaleString()}`;
@@ -504,7 +506,8 @@ function runOver({ score, level, eatenBy, world = 1, shards = 0 }) {
   $('overUnlock').textContent = fresh.length ? `New fish unlocked: ${fresh.join(', ')}! Pick it on the main menu.` : '';
   $('overRank').textContent = '';
   showScreen('over');
-  if (account.user) postRun(score);
+  if (trial) $('overBest').textContent = 'A try-out: scores aren\'t saved';
+  if (account.user && !trial) postRun(score);
 }
 
 $('ui').addEventListener('click', e => {
@@ -522,9 +525,11 @@ $('ui').addEventListener('click', e => {
   } else if (action === 'next') leaveTree();
   else if (action === 'dive') diveIn();
   else if (action === 'play') { // from the menu: choose your fish, once there's more than the Shark; Play again: same fish
-    if (btn.closest('#main') && unlockedClasses().length > 1) { buildClassPicker(); showScreen('pick'); } else startRun();
+    if (btn.closest('#main') && unlockedClasses().length > 1) { buildClassPicker(); showScreen('pick'); } else startRun(btn.closest('#over') ? game.G.trial : null);
   }
   else if (action === 'go') startRun();
+  else if (action === 'trials') showScreen('trials');
+  else if (btn.dataset.trial) startRun(btn.dataset.trial);
   else if (action === 'resume') resumeGame();
   else if (action === 'menu') toMenu();
   else if (action === 'quit') quitRun(btn);
@@ -548,6 +553,7 @@ $('ui').addEventListener('click', e => {
 $('pauseBtn').addEventListener('click', pauseGame);
 // Boost fires the moment a finger lands (not on release), so it works while the other thumb holds the joystick.
 $('boostBtn').addEventListener('pointerdown', e => { e.preventDefault(); window.game?.boost(); });
+$('suckBtn').addEventListener('pointerdown', e => { e.preventDefault(); window.game?.suck(); });
 $('zoom').value = settings.zoom; // how far out the camera sits (ZOOM in data.js); takes effect straight away
 $('zoom').addEventListener('change', e => { settings.zoom = e.target.value; saveSettings(); });
 for (const id of ['sound', 'vibrate']) {
@@ -561,6 +567,7 @@ addEventListener('keydown', e => {
     input.keys.add(key);
     if (app.state === 'playing') e.preventDefault();
   }
+  if ((key === 'e' || key === 'shift') && app.state === 'playing' && !e.repeat) window.game?.suck();
   if (key === ' ' && app.state === 'playing') {
     e.preventDefault();
     if (!e.repeat) game.boost();
@@ -590,6 +597,7 @@ addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') { // the fish follows the mouse; a click boosts
     input.mouse = { x: e.clientX, y: e.clientY };
     if (e.button === 0) game.boost();
+    if (e.button === 2) game.suck();
     return;
   }
   if (stickId !== null) return;

@@ -122,8 +122,8 @@ function oysterPhase(t, openMul = 1) {
 const pearlPoints = (black, level) => (black ? OYSTER.black : OYSTER.white) * level;
 const pearlCount = black => (black ? OYSTER.blackPearls : 1);
 // Which power-up comes next (weighted by w), from its own seeded generator.
-function rollPickup(rand) {
-  const kinds = Object.entries(PICKUPS.kinds), total = kinds.reduce((a, [, k]) => a + k.w, 0);
+function rollPickup(rand, online = false) {
+  const kinds = Object.entries(PICKUPS.kinds).filter(([, k]) => !(online && k.solo)), total = kinds.reduce((a, [, k]) => a + k.w, 0);
   let r = rand() * total;
   for (const [key, k] of kinds) if ((r -= k.w) < 0) return key;
   return kinds[kinds.length - 1][0];

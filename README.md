@@ -204,3 +204,9 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 - **Fish as sprites that bend:** each species is painted once into a canvas; drawing it in thin slices, each shifted on a travelling sine wave that grows towards the tail, makes it swim.
 - **A side view in 2D:** depth is just a scale factor per layer: things further back are smaller, slide more slowly and are mixed with more of the water's colour. Only what you can bump into gets an outline. When the game was 3D, scenery, fish and rocks all competed for attention.
 - **Growing = pulling the camera back:** the camera's distance sets how much of the plane you see (`viewHeight / 2 / tan(fov / 2)`).
+
+## Extras (single player)
+`js/extras.js`, numbers in `EXTRAS` (data.js). Sea mines, currents and falling rocks arrive over a zone's levels; level 4 of each
+zone is dark (eat glowing plankton to see further); swim up hard to leap for insects while seabirds dive at you; green-and-purple
+fish flip your controls; SUCK (E) pulls small fish in; bonus rounds follow levels 2 and 4; Extra Life bubbles and the Grow Fish.
+**Try the new stuff** on the main menu starts any of them straight away (those runs save no scores).
