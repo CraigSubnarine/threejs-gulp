@@ -331,7 +331,7 @@ function pose(e, dt) {
   if (Math.abs(e.vx) > 12) e.face = Math.sign(e.vx);
   o.root.position.set(e.x, e.y, 0);
   const turn = yawFor(e.face) - o.yaw.rotation.y;
-  o.yaw.rotation.y += turn * Math.min(1, dt * 6);
+  o.yaw.rotation.y += Math.sign(turn) * Math.min(Math.abs(turn), dt * 6.5); // a steady turn, so you see it come round
   const pitch = clamp(Math.atan2(e.vy, Math.abs(e.vx) + 20), -0.6, 0.6);
   o.pitch.rotation.z += (pitch - o.pitch.rotation.z) * Math.min(1, dt * 5);
   o.pitch.rotation.x += (clamp(turn * 0.45, -0.7, 0.7) - o.pitch.rotation.x) * Math.min(1, dt * 8);

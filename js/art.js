@@ -114,14 +114,18 @@ function dorsalFins(g, spec, sh, color) {
 }
 
 // Paints a whole fish facing right into g (body length 1, centred on 0, 0).
-function paintFish(g, spec, variant) {
+// part: nothing for the whole fish, or one layer for a turning view: 'flat' (tail, back and belly fins), 'body'
+// (no outline: the turned shape gets its own) or 'side' (the side fin).
+function paintFish(g, spec, variant, part = null) {
+  const want = name => !part || part === name;
   const sh = SHAPES[spec.shape], h = sh.h / 2, golden = variant === 'golden';
   let body = golden ? 0xf5b81f : spec.body, belly = golden ? 0xfff0a8 : spec.belly, finC = golden ? 0xffd34d : spec.fin;
   if (variant === 'giant') { body = darken(body, 0.28); belly = darken(belly, 0.18); finC = darken(finC, 0.28); }
   if (variant === 'spiny') finC = 0x9a3ad8;
   const stripe = golden ? null : spec.stripe;
 
-  if (variant === 'spiny' || spec.behavior === 'puff') { if (variant === 'spiny') spikes(g, sh, 0.085, finC); }
+  if (want('flat')) {
+  if (variant === 'spiny') spikes(g, sh, 0.085, finC);
   tailFin(g, spec, sh, finC);
   dorsalFins(g, spec, sh, finC);
   if (spec.key === 'batray') { // wings, drawn as one swept diamond
@@ -137,6 +141,8 @@ function paintFish(g, spec, variant) {
     }
     fin(g, [[0.44, -0.03], [0.8, -0.02], [0.82, 0, 0.8, 0.02], [0.44, 0.03]], body);
   }
+  }
+  if (want('body')) {
 
   // Body: its own colour along the back, paler below. The light from the surface goes over it further down.
   const grad = g.createLinearGradient(0, -h, 0, h);
@@ -213,15 +219,26 @@ function paintFish(g, spec, variant) {
     }
   }
   if (golden) for (let i = 0; i < 4; i++) { g.fillStyle = css(0xffffff, 0.28); path(g, [[-0.3 + i * 0.2, -h], [-0.24 + i * 0.2, -h], [-0.36 + i * 0.2, h], [-0.42 + i * 0.2, h]]); g.fill(); }
+  // The edges turn away from you, all the way round.
+  if (!part) for (const [width, alpha] of [[0.3, 0.08], [0.17, 0.1], [0.07, 0.12]]) {
+    bodyPath(g, sh);
+    g.lineWidth = sh.h * width;
+    g.strokeStyle = css(OUTLINE, alpha);
+    g.stroke();
+  }
   g.restore();
 
-  bodyPath(g, sh);
-  g.lineWidth = 0.018;
-  g.strokeStyle = css(OUTLINE, 0.9);
-  g.lineJoin = 'round';
-  g.stroke();
+  if (!part) {
+    bodyPath(g, sh);
+    g.lineWidth = 0.018;
+    g.strokeStyle = css(OUTLINE, 0.9);
+    g.lineJoin = 'round';
+    g.stroke();
+  }
 
   face(g, spec, sh, body, belly);
+  }
+  if (!want('side')) return;
   // Side fin.
   if (spec.key !== 'batray' && spec.shape !== 'eel') {
     const big = SHARKS.has(spec.key) || spec.shape === 'orca';
@@ -346,6 +363,120 @@ function silhouette(sp, color) {
   return c;
 }
 
+// ---------- Turning views ----------
+// A fish turning round is drawn as a rounded thing, not a flat card: the side art is wrapped over a body with
+// thickness (each slice across it an oval) and seen from the new angle, so the face comes round with both eyes.
+export const TURNS = 6; // steps from side on (0) to head on (6)
+const THICK = { oval: 0.85, disc: 0.68, fat: 0.95, long: 0.95, round: 1, torpedo: 0.95, eel: 1, orca: 0.95 }; // width / height
+const turns = new Map(); // the most recently used views, so phones don't run out of canvas memory
+function turnSprite(spec, variant, step) {
+  const key = `${spec.key}/${variant ?? ''}/${step}`;
+  let out = turns.get(key);
+  if (out) { turns.delete(key); turns.set(key, out); return out; }
+  const px = spec.key.startsWith('apex') ? 320 : 180, size = Math.ceil(BOX * px);
+  const angle = step / TURNS * Math.PI / 2, cos = Math.cos(angle), sin = Math.sin(angle);
+  const layer = part => {
+    const c = canvas(size, size), g = c.getContext('2d', { willReadFrequently: part === 'body' });
+    g.setTransform(px, 0, 0, px, size / 2, size / 2);
+    paintFish(g, spec, variant, part);
+    return c;
+  };
+  const flat = layer('flat'), side = layer('side'), body = wrapBody(layer('body'), THICK[spec.shape], cos, sin);
+  const c = canvas(size, size), g = c.getContext('2d');
+  const half = SHAPES[spec.shape].h / 2 * THICK[spec.shape] * 0.85; // how far out the side fins are fixed
+  const sideFin = z => { // near side (z > 0) comes round to the left, the far one to the right
+    g.save();
+    g.translate(size / 2 - z * sin * px, 0);
+    g.scale(z > 0 ? Math.max(0.2, cos - 0.45 * sin) : -Math.max(0.2, 0.45 * sin), 1);
+    g.drawImage(side, -size / 2, 0);
+    g.restore();
+  };
+  if (step > 1) sideFin(-half);
+  g.drawImage(flat, size / 2 * (1 - Math.max(0.09, cos)), 0, size * Math.max(0.09, cos), size);
+  const rim = canvas(size, size), r = rim.getContext('2d');
+  r.drawImage(body, 0, 0);
+  r.globalCompositeOperation = 'source-in';
+  r.fillStyle = css(OUTLINE, 0.9);
+  r.fillRect(0, 0, size, size);
+  for (let i = 0; i < 8; i++) g.drawImage(rim, Math.cos(i * Math.PI / 4) * px * 0.01, Math.sin(i * Math.PI / 4) * px * 0.01);
+  g.drawImage(body, 0, 0);
+  sideFin(half);
+  for (const used of [flat, side, body, rim]) used.width = used.height = 0; // hand the memory straight back
+  out = { c, px, tints: new Map() };
+  turns.set(key, out);
+  if (turns.size > 120) turns.delete(turns.keys().next().value);
+  return out;
+}
+// Views are built ahead of time, one at a time between frames, so a fish's first turn doesn't stutter.
+const queue = [];
+let building = false;
+function prepareTurns(spec, variant) {
+  for (let step = 1; step <= TURNS; step++) queue.push([spec, variant, step]);
+  if (queue.length > 120) queue.splice(0, queue.length - 120);
+  if (!building) { building = true; setTimeout(buildNext, 30); }
+}
+function buildNext() {
+  let job = queue.shift();
+  while (job && turns.has(`${job[0].key}/${job[1] ?? ''}/${job[2]}`)) job = queue.shift();
+  if (job) turnSprite(...job);
+  building = queue.length > 0;
+  if (building) setTimeout(buildNext, 30);
+}
+// The side view of a body, seen after turning it towards you. Row by row: every point of the near and far flanks
+// moves to where it now shows, and the one closest to you wins.
+function wrapBody(source, thick, cos, sin) {
+  const n = source.width, mid = n / 2, src = source.getContext('2d').getImageData(0, 0, n, n).data;
+  const top = new Int16Array(n).fill(-1), end = new Int16Array(n);
+  for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) if (src[(y * n + x) * 4 + 3] > 250) { if (top[x] < 0) top[x] = y; end[x] = y; }
+  const out = canvas(n, n), o = out.getContext('2d'), img = o.createImageData(n, n), near = new Float32Array(n);
+  for (let y = 0; y < n; y++) {
+    near.fill(-Infinity);
+    const nose = [];
+    const fill = (x0, z0, i0, x1, z1, i1) => { // the pixels of this row between two points of the skin
+      const a = Math.max(0, Math.floor(Math.min(x0, x1))), b = Math.min(n - 1, Math.ceil(Math.max(x0, x1)));
+      for (let p = a; p <= b; p++) {
+        const t = x1 === x0 ? 1 : Math.max(0, Math.min(1, (p - x0) / (x1 - x0))), depth = z0 + (z1 - z0) * t;
+        if (depth <= near[p]) continue;
+        near[p] = depth;
+        const k = t < 0.5 ? i0 : i1, q = (y * n + p) * 4;
+        img.data[q] = src[k];
+        img.data[q + 1] = src[k + 1];
+        img.data[q + 2] = src[k + 2];
+        img.data[q + 3] = 255;
+      }
+    };
+    for (const flank of [1, -1]) {
+      let lastX = null, lastZ = 0, lastI = 0;
+      for (let x = 0; x < n; x++) {
+        const i = (y * n + x) * 4;
+        if (top[x] < 0 || src[i + 3] <= 250) { lastX = null; continue; }
+        const half = (end[x] - top[x]) / 2 + 0.5, u = Math.max(-1, Math.min(1, (y - top[x] - half + 0.5) / half));
+        const round = Math.sqrt(1 - u * u), z = flank * half * thick * round, dx = x - mid;
+        const X = mid + dx * cos - z * sin, Z = dx * sin + z * cos;
+        if (lastX !== null) fill(lastX, lastZ, lastI, X, Z, i);
+        lastX = X; lastZ = Z; lastI = i;
+        nose[flank > 0 ? 0 : 1] = [X, Z, i];
+      }
+    }
+    if (sin > 0 && nose[0] && nose[1]) { // the front of the face, where the two flanks meet
+      const [[x0, z0, i0], [x1, z1, i1]] = nose;
+      fill(x0, z0 - 1, i0, x1, z1 - 1, i1);
+    }
+    // Round it off: each row darkens towards where the skin turns out of sight.
+    let l = 0, r = n - 1;
+    while (l < n && near[l] === -Infinity) l++;
+    while (r > l && near[r] === -Infinity) r--;
+    for (let p = l; p <= r; p++) {
+      const u = (p - (l + r) / 2) / ((r - l) / 2 + 1), light = 0.72 + 0.28 * Math.sqrt(1 - u * u * 0.9), q = (y * n + p) * 4;
+      img.data[q] *= light;
+      img.data[q + 1] *= light;
+      img.data[q + 2] *= light;
+    }
+  }
+  o.putImageData(img, 0, 0);
+  return out;
+}
+
 // Draws a sprite canvas (1 unit = one body length) with a swimming wave: slices towards the tail move more.
 function wave(g, img, px, amp, phase, slices) {
   const W = img.width / px, H = img.height / px, x0 = -W / 2;
@@ -377,9 +508,10 @@ function fishObj(draw, order = 30) {
   return o;
 }
 // Turns the canvas to the fish's facing, tilt and roll. Leaves it in canvas axes (y down), body length 1.
-function orient(g, o) {
+// squash: thin the picture as the fish turns (the moray). Fish with turning views only need mirroring.
+function orient(g, o, squash = true) {
   const yaw = o.yaw.rotation.y, c = Math.cos(yaw), side = c >= 0 ? 1 : -1;
-  const sx = side * Math.max(0.14, Math.min(1, Math.abs(c) / 0.939));
+  const sx = side * (squash ? Math.max(0.14, Math.min(1, Math.abs(c) / 0.939)) : 1);
   const rx = o.pitch.rotation.x, roll = Math.cos(rx);
   const sy = rx > 1.15 && rx < 1.45 ? -0.9 : Math.abs(roll) < 0.35 ? (roll < 0 ? -0.35 : 0.35) : roll; // 1.3: stunned, belly up
   g.rotate(o.pitch.rotation.z * side);
@@ -388,9 +520,11 @@ function orient(g, o) {
 
 function drawFish(g, o) {
   g.save();
-  orient(g, o);
+  orient(g, o, false);
   g.scale(1.14, 1.14); // drawn a touch bigger than its touch circle, so it reads on a phone
-  const sp = o.sprite, slices = slicesFor(g), amp = 0.075 * o.swing * (o.spec.shape === 'eel' ? 1.5 : o.spec.shape === 'round' ? 0.4 : 1);
+  const turned = Math.acos(Math.min(1, Math.abs(Math.cos(o.yaw.rotation.y)) / 0.939)) / (Math.PI / 2), step = Math.round(turned * TURNS);
+  const sp = step ? turnSprite(o.spec, o.variant, step) : o.sprite, slices = slicesFor(g);
+  const amp = 0.075 * o.swing * (o.spec.shape === 'eel' ? 1.5 : o.spec.shape === 'round' ? 0.4 : 1) * (1 - turned);
   if (o.rim?.visible) { // an outline: the silhouette nudged out in eight directions, then the fish on top
     const sil = silhouette(sp, o.rim.color), t = o.rim.t * 0.8;
     for (let i = 0; i < 8; i++) {
@@ -514,7 +648,9 @@ function buildFish(spec, variant) {
   }
   const o = fishObj(drawFish);
   o.spec = spec;
+  o.variant = variant;
   o.sprite = spriteFor(spec, variant);
+  prepareTurns(spec, variant);
   if (spec.behavior === 'puff' || variant === 'spiny') { // puffers grow theirs when they puff up; spiny fish have them painted on
     const v = variant === 'spiny' ? 0.85 : 0.001;
     o.spikes = { scale: { x: v, setScalar(k) { this.x = k; } } };
