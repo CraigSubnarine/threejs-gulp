@@ -50,7 +50,10 @@ function bodyPath(g, sh) {
 // A fin with a few soft rays, from its base point out to the edge.
 function fin(g, pts, color, base = null) {
   path(g, pts);
-  ink(g, css(color), 0.012);
+  const ys = pts.map(p => p[p.length - 1]), lit = g.createLinearGradient(0, Math.min(...ys), 0, Math.max(...ys) + 0.01);
+  lit.addColorStop(0, css(lighten(color, 0.22)));
+  lit.addColorStop(1, css(darken(color, 0.12)));
+  ink(g, lit, 0.012);
   if (!base) return;
   g.save();
   path(g, pts);
@@ -135,13 +138,12 @@ function paintFish(g, spec, variant) {
     fin(g, [[0.44, -0.03], [0.8, -0.02], [0.82, 0, 0.8, 0.02], [0.44, 0.03]], body);
   }
 
-  // Body: dark along the back, light belly.
+  // Body: its own colour along the back, paler below. The light from the surface goes over it further down.
   const grad = g.createLinearGradient(0, -h, 0, h);
-  grad.addColorStop(0, css(darken(body, 0.22)));
-  grad.addColorStop(0.28, css(body));
-  grad.addColorStop(0.55, css(mix(body, belly, 0.35)));
-  grad.addColorStop(0.8, css(belly));
-  grad.addColorStop(1, css(mix(belly, body, 0.25)));
+  grad.addColorStop(0, css(body));
+  grad.addColorStop(0.45, css(body));
+  grad.addColorStop(0.75, css(mix(body, belly, 0.65)));
+  grad.addColorStop(1, css(mix(belly, body, 0.3)));
   bodyPath(g, sh);
   g.fillStyle = grad;
   g.fill();
@@ -168,13 +170,48 @@ function paintFish(g, spec, variant) {
       g.stroke();
     }
   }
-  // Light from the surface along the back, shade underneath.
-  g.strokeStyle = css(0xffffff, golden ? 0.75 : 0.42);
-  g.lineWidth = sh.h * 0.09;
-  g.beginPath();
-  g.moveTo(0.4, -h * 0.55);
-  g.quadraticCurveTo(0.08, -h * 0.98, -0.24, -h * 0.34);
-  g.stroke();
+  // Lit from above: a bright back falling away to a shaded belly, which is what makes it look round.
+  const light = g.createLinearGradient(0, -h, 0, h);
+  light.addColorStop(0, 'rgba(255,255,255,0.5)');
+  light.addColorStop(0.24, 'rgba(255,255,255,0.22)');
+  light.addColorStop(0.5, 'rgba(255,255,255,0)');
+  g.fillStyle = light;
+  g.fillRect(-0.5, -h - 0.02, 1.05, sh.h + 0.04);
+  // Multiplied, so a shaded belly stays its own colour, only deeper.
+  const shade = g.createLinearGradient(0, -h, 0, h);
+  shade.addColorStop(0.5, '#ffffff');
+  shade.addColorStop(0.74, '#dcc9d0');
+  shade.addColorStop(1, '#8f7f9e');
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = shade;
+  g.fillRect(-0.5, -h - 0.02, 1.05, sh.h + 0.04);
+  g.globalCompositeOperation = 'source-over';
+  // The flanks turn away towards the tail.
+  const turn = g.createLinearGradient(-0.4, 0, 0.05, 0);
+  turn.addColorStop(0, css(OUTLINE, 0.3));
+  turn.addColorStop(1, css(OUTLINE, 0));
+  g.fillStyle = turn;
+  g.fillRect(-0.5, -h - 0.02, 0.55, sh.h + 0.04);
+  // A wet shine high on the shoulder.
+  g.save();
+  g.translate(0.1, -h * 0.62);
+  g.rotate(0.06);
+  g.scale(0.2, sh.h * 0.11);
+  const shine = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  shine.addColorStop(0, `rgba(255,255,255,${golden ? 0.95 : 0.72})`);
+  shine.addColorStop(1, 'rgba(255,255,255,0)');
+  disc(g, 0, 0, 1, shine);
+  g.restore();
+  if (!golden && sh.h > 0.3 && !SHARKS.has(spec.key) && spec.shape !== 'orca') { // scales catching the light
+    g.strokeStyle = 'rgba(255,255,255,0.65)';
+    g.lineWidth = 0.011;
+    g.lineCap = 'round';
+    for (const [x, y] of [[0.09, -0.3], [0.02, -0.14], [-0.06, -0.3], [-0.11, -0.04], [0.04, 0.06], [-0.18, -0.18]]) {
+      g.beginPath();
+      g.arc(x, y * sh.h, 0.03, -0.75, 0.15);
+      g.stroke();
+    }
+  }
   if (golden) for (let i = 0; i < 4; i++) { g.fillStyle = css(0xffffff, 0.28); path(g, [[-0.3 + i * 0.2, -h], [-0.24 + i * 0.2, -h], [-0.36 + i * 0.2, h], [-0.42 + i * 0.2, h]]); g.fill(); }
   g.restore();
 
@@ -255,7 +292,8 @@ function face(g, spec, sh, body, belly) {
   disc(g, ex, ey, r * 1.12, css(OUTLINE, 0.9));
   disc(g, ex, ey, r, '#fff');
   disc(g, ex + r * 0.22, ey + r * 0.04, r * 0.62, '#10131f');
-  disc(g, ex + r * 0.45, ey - r * 0.3, r * 0.24, '#fff');
+  disc(g, ex + r * 0.42, ey - r * 0.34, r * 0.3, '#fff');
+  disc(g, ex - r * 0.04, ey + r * 0.36, r * 0.13, 'rgba(255,255,255,0.85)'); // a second, smaller glint
   if (spec.behavior === 'hunter') { // a frowning brow: this one means it
     g.strokeStyle = css(OUTLINE, 0.95);
     g.lineWidth = r * 0.5;
@@ -424,6 +462,14 @@ function drawSerpent(g, o) {
   run(1).reverse().forEach(([x, y]) => g.lineTo(x, y));
   g.closePath();
   ink(g, css(body), 0.007, line);
+  for (const [k, shade, width] of [[-0.5, 'rgba(255,255,255,0.34)', 0.5], [0.55, css(OUTLINE, 0.3), 0.7]]) { // lit from above
+    g.strokeStyle = shade;
+    g.lineCap = 'round';
+    g.lineWidth = thick * width;
+    g.beginPath();
+    run(k).slice(0, -2).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.stroke();
+  }
   for (let i = 1; i < n; i += 2) { // blotches and belly
     const p = pts[i];
     disc(g, p.x, p.y - p.r * 0.2, p.r * 0.45, css(s.stripe, 0.85));
@@ -451,6 +497,11 @@ function drawSerpent(g, o) {
 }
 
 export function makeFish(spec, variant = null) {
+  const o = buildFish(spec, variant);
+  o.root.fish = o; // so the shadows on the sand can find every fish in the scene
+  return o;
+}
+function buildFish(spec, variant) {
   if (spec.shape === 'jelly') {
     const o = fishObj(drawJelly, 28);
     o.spec = spec;
@@ -469,6 +520,29 @@ export function makeFish(spec, variant = null) {
     o.spikes = { scale: { x: v, setScalar(k) { this.x = k; } } };
   }
   return o;
+}
+
+// The soft shadows fish throw on the sand: one blurred blob, stretched to each fish. They fade out with height.
+// floorAt(x): the sea bed's height there.
+export function makeShadows(scene, floorAt) {
+  const c = canvas(128, 128), g = c.getContext('2d'), blur = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  blur.addColorStop(0, 'rgba(8,34,48,1)');
+  blur.addColorStop(0.55, 'rgba(8,34,48,0.7)');
+  blur.addColorStop(1, 'rgba(8,34,48,0)');
+  g.fillStyle = blur;
+  g.fillRect(0, 0, 128, 128);
+  return new Node(g => {
+    const alpha = g.globalAlpha;
+    for (const n of scene.children) {
+      if (!n.fish || !n.visible) continue;
+      const floor = floorAt(n.position.x) - 34, up = Math.max(0, n.position.y - floor), near = 1 - up / 900;
+      if (near <= 0) continue;
+      const size = Math.abs(n.scale.x) * (n.fish.spec.shape === 'jelly' ? 0.8 : 1), w = size * (1.25 - near * 0.2), h = w * 0.2;
+      g.globalAlpha = 0.5 * near;
+      g.drawImage(c, n.position.x - w / 2, floor - h / 2, w, h);
+    }
+    g.globalAlpha = alpha;
+  }, 9); // under the rocks and everything that swims
 }
 
 // A coloured outline round a fish. t is how thick (in body lengths); 0 hides it. Jellies and serpents get none.

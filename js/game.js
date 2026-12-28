@@ -1,8 +1,8 @@
 // Gulp! game: the scene, the camera, the player, the fish and the HUD. Loaded last, as a module. The rules
 // (who eats whom, growth, score, spawns, skills, classes) live in rules.js; this file moves things and draws them.
 import { Node, Vec3, makeCamera, canvas, hueShift } from './gfx.js';
-import { makeFish, makeIcons, makeWarn, bubbleImage, makeOyster, makePickup, makeShard, makePortal, makeBadge, makeAura, makeRing, setRim } from './art.js';
-import { makeZone, makeWreck, makeLair } from './scenery.js';
+import { makeFish, makeIcons, makeWarn, bubbleImage, makeOyster, makePickup, makeShard, makePortal, makeBadge, makeAura, makeRing, setRim, makeShadows } from './art.js';
+import { makeZone, makeWreck, makeLair, floorY } from './scenery.js';
 import { createPvp } from './pvp.js';
 
 const FOV = 45, DEG = Math.PI / 180, TAN = Math.tan(FOV / 2 * DEG);
@@ -77,6 +77,7 @@ function updateFx(dt) {
     p.x += p.vx * dt; p.y += (p.vy + 40) * dt;
   }
 }
+scene.add(makeShadows(scene, floorY));
 scene.add(new Node(g => {
   const img = bubbleImage();
   for (const p of fx) if (p.life > 0) { g.globalAlpha = Math.min(1, p.life * 3); g.drawImage(img, p.x - 13, p.y - 13, 26, 26); }

@@ -12,7 +12,7 @@ const TAU = Math.PI * 2;
 const LAYERS = [{ k: 0.34, fade: 0.8 }, { k: 0.54, fade: 0.62 }, { k: 0.78, fade: 0.4 }];
 
 export const waterAt = (water, y) => mix(water.bottom, water.top, (y + WORLD.y) / (2 * WORLD.y));
-const floorY = x => BASE + 26 * Math.sin(x / 420) + 16 * Math.sin(x / 190 + 1.7);
+export const floorY = x => BASE + 26 * Math.sin(x / 420) + 16 * Math.sin(x / 190 + 1.7);
 
 // ---------- Painting a prop into its own sprite ----------
 // Props are drawn standing on (0, 0) with y going up, w wide and h tall.
