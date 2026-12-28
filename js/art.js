@@ -24,9 +24,11 @@ const path = (g, pts) => { // M x y, then quadratic [cx, cy, x, y] segments, clo
   for (const p of pts.slice(1)) p.length === 4 ? g.quadraticCurveTo(...p) : g.lineTo(...p);
   g.closePath();
 };
+let bare = false; // painting fins to be given depth: their outline goes round the finished shape instead
 const ink = (g, fill, line = 0.016, stroke = css(OUTLINE, 0.85)) => {
   g.fillStyle = fill;
   g.fill();
+  if (bare) return;
   g.lineWidth = line;
   g.strokeStyle = stroke;
   g.lineJoin = 'round';
@@ -378,30 +380,46 @@ function turnSprite(spec, variant, step) {
   const layer = part => {
     const c = canvas(size, size), g = c.getContext('2d', { willReadFrequently: part === 'body' });
     g.setTransform(px, 0, 0, px, size / 2, size / 2);
+    bare = part === 'flat';
     paintFish(g, spec, variant, part);
+    bare = false;
     return c;
   };
-  const flat = layer('flat'), side = layer('side'), body = wrapBody(layer('body'), THICK[spec.shape], cos, sin);
+  const flat = layer('flat'), side = layer('side'), texture = layer('body'), body = wrap(texture, bodyDepth(texture, THICK[spec.shape]), cos, sin, 250);
+  const fins = wrap(flat, finDepth(flat, px), cos, sin, 110);
   const c = canvas(size, size), g = c.getContext('2d');
   const half = SHAPES[spec.shape].h / 2 * THICK[spec.shape] * 0.85; // how far out the side fins are fixed
+  // The side fins are paddles fixed to the flanks: they spread outwards and droop a little as the fish faces you.
   const sideFin = z => { // near side (z > 0) comes round to the left, the far one to the right
+    const out = z > 0 ? 1 : -1, root = 0.1 * px;
     g.save();
-    g.translate(size / 2 - z * sin * px, 0);
-    g.scale(z > 0 ? Math.max(0.2, cos - 0.45 * sin) : -Math.max(0.2, 0.45 * sin), 1);
-    g.drawImage(side, -size / 2, 0);
+    g.translate(size / 2 + (0.1 * cos * px) - z * sin * px, size / 2);
+    g.rotate(-out * 0.4 * sin);
+    g.scale(z > 0 ? Math.max(cos, 0.7 * sin) : -0.7 * sin, 1 + 0.15 * sin);
+    g.drawImage(side, -size / 2 - root, -size / 2);
     g.restore();
   };
   if (step > 1) sideFin(-half);
-  g.drawImage(flat, size / 2 * (1 - Math.max(0.09, cos)), 0, size * Math.max(0.09, cos), size);
+  const r0 = canvas(size, size), r1 = r0.getContext('2d'); // the fins' outline goes under the body
+  r1.drawImage(fins, 0, 0);
+  r1.globalCompositeOperation = 'source-in';
+  r1.fillStyle = css(OUTLINE, 0.85);
+  r1.fillRect(0, 0, size, size);
+  for (let i = 0; i < 8; i++) g.drawImage(r0, Math.cos(i * Math.PI / 4) * px * 0.01, Math.sin(i * Math.PI / 4) * px * 0.01);
+  g.drawImage(fins, 0, 0);
   const rim = canvas(size, size), r = rim.getContext('2d');
-  r.drawImage(body, 0, 0);
-  r.globalCompositeOperation = 'source-in';
-  r.fillStyle = css(OUTLINE, 0.9);
-  r.fillRect(0, 0, size, size);
-  for (let i = 0; i < 8; i++) g.drawImage(rim, Math.cos(i * Math.PI / 4) * px * 0.01, Math.sin(i * Math.PI / 4) * px * 0.01);
-  g.drawImage(body, 0, 0);
+  const outlined = shape => { // a thin dark line round it, then the shape itself
+    r.globalCompositeOperation = 'copy';
+    r.drawImage(shape, 0, 0);
+    r.globalCompositeOperation = 'source-in';
+    r.fillStyle = css(OUTLINE, 0.9);
+    r.fillRect(0, 0, size, size);
+    for (let i = 0; i < 8; i++) g.drawImage(rim, Math.cos(i * Math.PI / 4) * px * 0.01, Math.sin(i * Math.PI / 4) * px * 0.01);
+    g.drawImage(shape, 0, 0);
+  };
+  outlined(body);
   sideFin(half);
-  for (const used of [flat, side, body, rim]) used.width = used.height = 0; // hand the memory straight back
+  for (const used of [flat, side, texture, fins, body, rim, r0]) used.width = used.height = 0; // hand the memory straight back
   out = { c, px, tints: new Map() };
   turns.set(key, out);
   if (turns.size > 120) turns.delete(turns.keys().next().value);
@@ -422,22 +440,55 @@ function buildNext() {
   building = queue.length > 0;
   if (building) setTimeout(buildNext, 30);
 }
-// The side view of a body, seen after turning it towards you. Row by row: every point of the near and far flanks
-// moves to where it now shows, and the one closest to you wins.
-function wrapBody(source, thick, cos, sin) {
+// How far each pixel of a layer's side art stands out from the middle (pixels), or -1 where there's nothing.
+// A body is an oval in every slice across it.
+function bodyDepth(source, thick) {
+  const n = source.width, src = source.getContext('2d').getImageData(0, 0, n, n).data, depth = new Float32Array(n * n).fill(-1);
+  for (let x = 0; x < n; x++) {
+    let top = -1, end = -1;
+    for (let y = 0; y < n; y++) if (src[(y * n + x) * 4 + 3] > 250) { if (top < 0) top = y; end = y; }
+    if (top < 0) continue;
+    const half = (end - top) / 2 + 0.5;
+    for (let y = top; y <= end; y++) {
+      const u = Math.max(-1, Math.min(1, (y - top - half + 0.5) / half));
+      depth[y * n + x] = half * thick * Math.sqrt(1 - u * u);
+    }
+  }
+  return depth;
+}
+// Fins and tail are rounded blades: plump in the middle and near the body, thin at their edges and tips.
+function finDepth(source, px) {
+  const n = source.width, src = source.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, n, n).data;
+  const edge = new Float32Array(n * n); // distance to the nearest edge, in pixels (two sweeps are close enough)
+  for (let i = 0; i < n * n; i++) edge[i] = src[i * 4 + 3] > 110 ? n : 0;
+  for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+    const i = y * n + x;
+    if (edge[i]) edge[i] = Math.min(edge[i], edge[i - 1] + 1, edge[i - n] + 1);
+  }
+  for (let y = n - 2; y > 0; y--) for (let x = n - 2; x > 0; x--) {
+    const i = y * n + x;
+    if (edge[i]) edge[i] = Math.min(edge[i], edge[i + 1] + 1, edge[i + n] + 1);
+  }
+  const depth = new Float32Array(n * n).fill(-1);
+  for (let y = 0; y < n; y++) {
+    const reach = Math.abs(y - n / 2) / px, taper = 1 - 0.75 * Math.max(0, Math.min(1, (reach - 0.12) / 0.2));
+    for (let x = 0; x < n; x++) if (edge[y * n + x]) depth[y * n + x] = 0.09 * px * taper * Math.sqrt(Math.min(1, edge[y * n + x] / (0.05 * px)));
+  }
+  return depth;
+}
+// Side art with depth, seen after turning it towards you. Row by row: every point of the near and far sides moves
+// to where it now shows, and the one closest to you wins. solid: how opaque a pixel must be to count.
+function wrap(source, depthMap, cos, sin, solid) {
   const n = source.width, mid = n / 2, src = source.getContext('2d').getImageData(0, 0, n, n).data;
-  const top = new Int16Array(n).fill(-1), end = new Int16Array(n);
-  for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) if (src[(y * n + x) * 4 + 3] > 250) { if (top[x] < 0) top[x] = y; end[x] = y; }
   const out = canvas(n, n), o = out.getContext('2d'), img = o.createImageData(n, n), near = new Float32Array(n);
   for (let y = 0; y < n; y++) {
     near.fill(-Infinity);
-    const nose = [];
     const fill = (x0, z0, i0, x1, z1, i1) => { // the pixels of this row between two points of the skin
       const a = Math.max(0, Math.floor(Math.min(x0, x1))), b = Math.min(n - 1, Math.ceil(Math.max(x0, x1)));
       for (let p = a; p <= b; p++) {
-        const t = x1 === x0 ? 1 : Math.max(0, Math.min(1, (p - x0) / (x1 - x0))), depth = z0 + (z1 - z0) * t;
-        if (depth <= near[p]) continue;
-        near[p] = depth;
+        const t = x1 === x0 ? 1 : Math.max(0, Math.min(1, (p - x0) / (x1 - x0))), z = z0 + (z1 - z0) * t;
+        if (z <= near[p]) continue;
+        near[p] = z;
         const k = t < 0.5 ? i0 : i1, q = (y * n + p) * 4;
         img.data[q] = src[k];
         img.data[q + 1] = src[k + 1];
@@ -445,23 +496,25 @@ function wrapBody(source, thick, cos, sin) {
         img.data[q + 3] = 255;
       }
     };
+    const ends = [[], []]; // where each unbroken run of this row ends, on the near and far sides
     for (const flank of [1, -1]) {
-      let lastX = null, lastZ = 0, lastI = 0;
-      for (let x = 0; x < n; x++) {
-        const i = (y * n + x) * 4;
-        if (top[x] < 0 || src[i + 3] <= 250) { lastX = null; continue; }
-        const half = (end[x] - top[x]) / 2 + 0.5, u = Math.max(-1, Math.min(1, (y - top[x] - half + 0.5) / half));
-        const round = Math.sqrt(1 - u * u), z = flank * half * thick * round, dx = x - mid;
-        const X = mid + dx * cos - z * sin, Z = dx * sin + z * cos;
-        if (lastX !== null) fill(lastX, lastZ, lastI, X, Z, i);
-        lastX = X; lastZ = Z; lastI = i;
-        nose[flank > 0 ? 0 : 1] = [X, Z, i];
+      let last = null, run = 0;
+      for (let x = 0; x <= n; x++) {
+        const i = (y * n + x) * 4, deep = x < n ? depthMap[y * n + x] : -1;
+        if (deep < 0 || src[i + 3] <= solid) {
+          if (last) ends[flank > 0 ? 0 : 1][run++] = last;
+          last = null;
+          continue;
+        }
+        const z = flank * deep, dx = x - mid, X = mid + dx * cos - z * sin, Z = dx * sin + z * cos;
+        if (last) fill(last[0], last[1], last[2], X, Z, i);
+        last = [X, Z, i];
       }
     }
-    if (sin > 0 && nose[0] && nose[1]) { // the front of the face, where the two flanks meet
-      const [[x0, z0, i0], [x1, z1, i1]] = nose;
+    if (sin > 0) ends[0].forEach(([x0, z0, i0], k) => { // the front of each run, where the two sides meet
+      const [x1, z1, i1] = ends[1][k];
       fill(x0, z0 - 1, i0, x1, z1 - 1, i1);
-    }
+    });
     // Round it off: each row darkens towards where the skin turns out of sight.
     let l = 0, r = n - 1;
     while (l < n && near[l] === -Infinity) l++;
