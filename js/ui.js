@@ -10,6 +10,8 @@ const settings = { sound: true, vibrate: true, cls: 'shark', zoom: 'normal', ...
 const saveSettings = () => store.set('gulp-settings', settings);
 const oldBest = store.get('gulp-best', {}); // step 1 saved "depth"; it's "level" now
 let best = { score: oldBest.score ?? 0, level: oldBest.level ?? oldBest.depth ?? 0 };
+// The leaderboard shows how big you got, out of the reef's sizes. It travels with the score as a short note.
+const sizeNote = size => `size ${size}/${STAGE.sizes}`;
 // What unlocks classes, kept between runs: the furthest level reached and the best score in one run.
 const progress = { bestLevel: best.level, bestScore: best.score, ...store.get('gulp-progress', {}) };
 const unlockedClasses = () => CLASSES.filter(c => classUnlocked(c, progress)).map(c => c.key);
@@ -106,7 +108,7 @@ function showScreen(id) {
   if (!playing) endStick();
 }
 function updateMain() {
-  $('mainBest').textContent = best.score ? `Best: ${best.score.toLocaleString()} · level ${best.level}` : 'No best score yet';
+  $('mainBest').textContent = best.score ? `Best: ${best.score.toLocaleString()}${best.size ? ` · ${sizeNote(best.size)}` : ''}` : 'No best score yet';
   buildClassPicker();
 }
 // The kind of fish you start as: unlocked classes can be picked; locked ones say how to open them.
@@ -434,7 +436,7 @@ async function syncSave() {
   store.set('gulp-progress', progress);
   if (best.score > store.get('gulp-posted', 0)) {
     store.set('gulp-posted', best.score);
-    account.post(best.score);
+    account.post(best.score, '', best.size ? sizeNote(best.size) : null);
   }
   if (app.state === 'menu') updateMain();
 }
@@ -455,7 +457,8 @@ async function openBoard() {
   $('boardList').replaceChildren(...rows.map((r, i) => {
     const li = document.createElement('li');
     if (r.me) li.className = 'me';
-    for (const [cls, text] of [['r', i + 1], ['n', r.name], ['s', r.score.toLocaleString()]]) {
+    const size = /^size \d{1,2}\/\d{1,2}$/.test(r.note) ? r.note : ''; // only our own wording is shown
+    for (const [cls, text] of [['r', i + 1], ['n', r.name], ['z', size], ['s', r.score.toLocaleString()]]) {
       const span = document.createElement('span');
       span.className = cls;
       span.textContent = text; // names are player input: never innerHTML
@@ -480,10 +483,10 @@ async function saveName() {
 }
 $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveName(); });
 // After a run: post the score if you're signed in, then show where you stand.
-async function postRun(score) {
+async function postRun(score, size) {
   $('overRank').textContent = 'Posting your score...';
   if (score > store.get('gulp-posted', 0)) store.set('gulp-posted', score);
-  const posted = await account.post(score);
+  const posted = await account.post(score, '', size ? sizeNote(size) : null);
   syncSave();
   const me = posted ? await account.standing() : null;
   if (app.state !== 'over') return;
@@ -491,11 +494,11 @@ async function postRun(score) {
 }
 // Called by the game when you get eaten.
 function runOver({ score, level, eatenBy, how, world = 1, shards = 0, size = 0 }) {
-  const before = unlockedClasses();
+  const before = unlockedClasses(), reached = world > 1 ? STAGE.sizes : size; // past the reef's portal you got to full size
   noteProgress({ level, score });
   const trial = game.G.trial, isBest = !trial && score > best.score;
   if (isBest) {
-    best = { score, level };
+    best = { score, level, size: reached };
     store.set('gulp-best', best);
   }
   app.state = 'over';
@@ -508,7 +511,7 @@ function runOver({ score, level, eatenBy, how, world = 1, shards = 0, size = 0 }
   $('overRank').textContent = '';
   showScreen('over');
   if (trial) $('overBest').textContent = 'A try-out: scores aren\'t saved';
-  if (account.user && !trial) postRun(score);
+  if (account.user && !trial) postRun(score, reached);
 }
 
 $('ui').addEventListener('click', e => {

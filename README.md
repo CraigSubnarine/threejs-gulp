@@ -158,7 +158,7 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 
 ## Replay and competition hooks
 
-- A score, always: points per fish × combo, plus a clear bonus per level. Your best score and level are saved.
+- A score, always: points per fish × combo, plus a clear bonus per level. Your best score is saved, with the size you reached (the leaderboard shows it too: `size 7/12`, sent as the score's `seed` text).
 - Seeded spawns: each run has a seed, and the same seed gives the same sea and rare fish (ready for a Daily Dive and leaderboards).
 - Build variety: 4 starters × a branching skill tree you can only partly fill, reset at each portal except the skills you keep.
 - Exploration: shards in wrecks, pearls in oysters, power-ups, and a different wreck spot every run.

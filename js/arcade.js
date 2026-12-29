@@ -82,11 +82,16 @@ function createArcade(game, onChange = () => {}) {
       await flush();
       return sent.has(id);
     },
-    // The top n players (their best scores) on a board: [{ name, score, me }], or null if it can't load.
+    // The top n players (their best scores) on a board: [{ name, score, me, note }], or null if it can't load. note: the
+    // short text posted with that score (post()'s third argument), if any. Other players wrote it: check it before use.
     async top(mode = '', n = 10) {
       if (!sb) return null;
       const { data, error } = await sb.from('leaderboard').select('display_name, score, user_id').eq('game', game).eq('mode', mode).order('score', { ascending: false }).limit(n);
-      return error ? null : data.map(r => ({ name: r.display_name, score: r.score, me: r.user_id === account.user?.id }));
+      if (error) return null;
+      // The leaderboard view doesn't carry the note, so it's read from the scores themselves (the board still shows without it).
+      const { data: notes } = data.length ? await sb.from('scores').select('user_id, score, seed').eq('game', game).eq('mode', mode)
+        .in('user_id', data.map(r => r.user_id)).in('score', data.map(r => r.score)).not('seed', 'is', null) : { data: [] };
+      return data.map(r => ({ name: r.display_name, score: r.score, me: r.user_id === account.user?.id, note: notes?.find(n => n.user_id === r.user_id && n.score === r.score)?.seed }));
     },
     // Where the signed-in player stands on a board: { rank, of, score } (their best), or null.
     async standing(mode = '') {
