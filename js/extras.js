@@ -325,7 +325,11 @@ export function createExtras(api) {
       const band = g.createLinearGradient(0, c.y - c.h / 2, 0, c.y + c.h / 2);
       band.addColorStop(0, 'rgba(180,240,255,0)'); band.addColorStop(0.5, 'rgba(180,240,255,0.14)'); band.addColorStop(1, 'rgba(180,240,255,0)');
       g.fillStyle = band;
-      g.fillRect(c.x - c.w / 2, c.y - c.h / 2, c.w, c.h);
+      for (let i = 0; i < 10; i++) { // in steps, so the ends fade away too
+        g.globalAlpha = Math.min(1, (Math.min(i, 9 - i) + 0.5) / 3.5);
+        g.fillRect(c.x + (i / 10 - 0.5) * c.w, c.y - c.h / 2, c.w / 10, c.h);
+      }
+      g.globalAlpha = 1;
       for (let i = 0; i < 16; i++) {
         const u = ((i * 0.618 + G.t * X.current.speed * 1.5 / c.w) % 1), x = c.x + c.dir * (u - 0.5) * c.w, y = c.y + ((i * 0.377) % 1 - 0.5) * c.h * 0.8;
         g.globalAlpha = Math.sin(u * Math.PI) * 0.75;
@@ -518,7 +522,7 @@ export function createExtras(api) {
   function drawDark(g, v) {
     if (!on.dark || !solo()) return;
     const boss = G.phase === 'apex' || G.phase === 'apexdown'; // you can't fight what you can't see: the Moray's lair stays dim
-    const strength = G.stage ? Math.min(boss ? 0.45 : 1, Math.max(0, (api.depth(v.y) - 0.74) / 0.16)) : 1;
+    const strength = G.stage ? Math.min(boss ? 0.45 : G.zone.theme?.glow ? 0.74 : 0.84, Math.max(0, (api.depth(v.y) - 0.74) / 0.16)) : 1;
     if (!strength) return;
     g.save();
     g.globalAlpha = strength;
@@ -544,6 +548,7 @@ export function createExtras(api) {
     for (const m of mines) if (m.live && G.t * 2 % 1 < 0.5) light(m.x, m.y, 46, 0xff3b2a);
     for (const f of G.fish) if (canEat(f, P) && f.s.behavior !== 'jelly') light(f.x + f.face * f.len * 0.32, f.y + f.len * 0.07, f.len * 0.09 + 12, 0xff3030); // a hunter's eye
     for (const f of G.fish) if (f.s.behavior === 'jelly') light(f.x, f.y, f.len * 0.6, 0x6a4aa0);
+    if (G.zone.theme?.glow) for (const f of G.fish) if (f.s.behavior !== 'jelly') light(f.x, f.y, f.len * 0.55, 0x1c4a66); // the trench's fish carry lamps
     for (const q of G.pickups) light(q.x, q.y, 80, 0x3a90b0);
     if (G.shard) light(G.shard.x, G.shard.y, 90, 0x3fc8ff);
     for (const f of G.fish) if (f.shine) light(f.x, f.y, f.len, 0x907020);

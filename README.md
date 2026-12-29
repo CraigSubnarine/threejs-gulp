@@ -13,14 +13,15 @@ No build step and no game engine: every fish and coral is drawn in code, and the
   - **Boost:** about half a second at 2.3× speed, the way you're steering. The button's ring then refills like a clock over 4 s, and it glows when it's ready (`BOOST` in `data.js`).
   - **Pause:** the top-right button, or Esc / P.
   - **Zoom:** Settings has Close / Normal / Far for how much of the sea the camera shows (`ZOOM` in `data.js`). Between levels the camera only pulls back a little (`CAMERA.widen`), then the new level eases out the rest of the way.
-- **Status:** two worlds are built, the Sunny Reef and, behind its portal, the Kelp Forest. The reef has:
+- **Status:** five worlds are built, each behind the last one's portal: the Sunny Reef, the Kelp Forest, the Open Sea, the Frozen Sea and the Midnight Trench. The reef has:
   - **The sea:** 5 levels in a sea 3× wider than before, with rocks to corner fish against.
   - **Things to find:** oysters with pearls, power-up bubbles, and a shard hidden in a wreck on every level.
   - **The boss:** the Giant Moray, in level 5's wreck.
   - **The portal:** with all 5 shards it opens to another world's ocean.
   - **You:** a hexagon skill tree and four starters (Shark, Barracuda, Orca, Swordfish).
 
-  **The Kelp Forest** (world 2) is a second deep stage with its own fish and boss: see "The continuous seas" below.
+  **Worlds 2-5** are deep stages of their own, each with its own fish, jellyfish, scenery, sky and boss: see "The continuous seas" and "Worlds 3 to 5" below.
+- **The feedback flag** is on every screen, during play too: it pauses the game and opens the suggestion form (`js/arcade.js`).
 
 ## How it plays
 
@@ -45,7 +46,7 @@ No build step and no game engine: every fish and coral is drawn in code, and the
   - **Bubble Shield:** you survive the next bite.
 - **Shards and the portal:**
   - **Finding them:** each level hides *its own* shard (the level card says which, e.g. "Shard 2 of 5 is hidden in a wreck here") in a wreck, out in the wide sea (a different place each run). It glints once you're close.
-  - **With all five:** they make an orb, and beating the world's apex opens a **portal** to another world's ocean (the reef's portal leads to the Kelp Forest; after the last built world they loop round, recoloured and faster).
+  - **With all five:** they make an orb, and beating the world's apex opens a **portal** to another world's ocean (the reef's portal leads to the Kelp Forest; after the Midnight Trench they loop round, recoloured and faster).
   - **Keeping skills:** at the portal you keep 1 skill, plus 1 per 10 pearls found in that world (up to 3). Your size, tree and shards start over.
   - **Missing shards:** the portal stays dark and the world replays, faster, keeping the shards you found.
 - **Combos:** eats less than 1.5 s apart multiply the points (up to ×8).
@@ -80,6 +81,15 @@ No build step and no game engine: every fish and coral is drawn in code, and the
   play and `tools/playtest.js` still use, has five landmarks: Kelp Edge, Urchin Rocks, The Canopy, Urchin Barren, The Deep Stand.)
   - **Jellyfish** (`behavior: 'jelly'`) drift in slow pulses. They can't be eaten at any size, and touching one stings: a 1 s stun and a shove (`JELLY` in `data.js`; Tough Skin halves it). They get their own pink chip on the food chain bar.
   - **The Great White** is a chasing apex like the old Barracuda (circle, lunge, and a flurry in phase 2), plus a **charge**: it swims off the side of the screen, a "!" shows at the edge, then it charges straight across at your height.
+- **Worlds 3 to 5:** 24 fish and 3 jellyfish each, two of every size, plus a boss with its own lines.
+
+  | World | Looks like | Boss |
+  |---|---|---|
+  | 3. Open Sea | bright blue water, golden weed hanging from the surface, sea mounts, a sailing ship on the horizon | Old Barnacle, a sperm whale (10 health) |
+  | 4. Frozen Sea | ice floes overhead, snow-capped rocks, ice crystals, a pink sky with northern lights | The Ice King, a walrus (11 health) |
+  | 5. Midnight Trench | a moonlit night, glowing coral, smoking vents, tube worms; many fish carry lights | The Kraken, a giant squid (13 health, three phases) |
+
+  - **A new sea** needs an entry in `ZONES` (`js/data.js`: fish, five level spots, the stage's look, the boss) and an outline per fish in `js/looks2.js`. Its `theme` picks the rocks, props, sky, horizon and what hangs from the surface.
 - **Rare variants (8%):**
 
   | Variant | Effect |
@@ -111,7 +121,7 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 - **Rooms:** Play online, pick a name, then **Create a room** (you get a 5-letter code to share) or **Join** with a friend's code.
 - **The lobby:**
   - Everyone picks a fish; all four are open online, with PvP tuning.
-  - The host sets the **mode**, the **time limit** (off / 3 / 5 / 10 min), the score to win (10,000 or 15,000, for Most Points with no time limit), the **sea** (Sunny Reef / Kelp Forest) and **Power-up rain**.
+  - The host sets the **mode**, the **time limit** (off / 3 / 5 / 10 min), the score to win (10,000 or 15,000, for Most Points with no time limit), the **sea** (any of the five) and **Power-up rain**.
   - The host can **add bots** to fill seats, so you can try it alone. A match needs 2-8 fish.
 - **The match:** everyone starts small, spread out, after a 3-2-1 countdown, in one level of the chosen sea, with its rocks, arch doors, oysters and power-ups.
   - **Sizes 1-5:** grow by eating. Bigger players eat smaller ones; the same size just bumps.
@@ -147,7 +157,7 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 - Build variety: 4 starters × a branching skill tree you can only partly fill, reset at each portal except the skills you keep.
 - Exploration: shards in wrecks, pearls in oysters, power-ups, and a different wreck spot every run.
 - Leaderboard and accounts (2026-11-16): optional Google sign-in through the Arcade's shared backend (`js/arcade.js`). Signed in, every run posts its score, the game over screen shows your rank, and the main menu shows your player name (Change name / Sign out). Your best score and unlocked fish are kept in a cloud save, merged with whatever this device has. Guests play as before, and their best posts the first time they sign in.
-- Next: the Open Sea and deeper worlds behind the portal, endless mode and the Daily Dive (a second board, `mode: 'daily-<date>'`).
+- Next: endless mode and the Daily Dive (a second board, `mode: 'daily-<date>'`).
 
 ## Code layout
 
@@ -155,6 +165,9 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 - `js/data.js`: the world size, tiers, growth, score and the zones with their fish.
 - `js/rules.js`: who eats whom, growth, score and the seeded spawner. Plain JS, tested in Node.
 - `js/art.js` (module): the fish, items and badges, painted into sprites; the swimming bend.
+- `js/looks.js`, `js/looks2.js`: every fish's outline and markings (`js/pen.js` is the little pen they're drawn with).
+- `js/scenery.js`: each sea's water, light, mountains, rocks and sky. `js/props.js`: everything it's dressed with.
+- `js/stage.js`: one continuous deep sea, from the shallows to the boss.
 - `js/ui.js`: saves, sound, menus and input (the floating joystick, mouse, keys).
 - `js/arcade.js`: Google sign-in, leaderboards and cloud saves through the Arcade's shared Supabase backend. The same file goes in every game (see `GameDev/CLAUDE.md`).
 - `js/game.js`: the scene, camera, game loop, player, fish behaviour, collisions and HUD.
@@ -162,6 +175,8 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 ## Testing
 
 - `node tools/check.js`: checks the rules in Node (tiers, growth, combos, the spawner's seed and food share).
+- `node tools/stage-test.js`: the reef as one deep sea, its Moray and its portal.
+- `node tools/worlds-test.js [world]`: worlds 2-5: their fish, shards within reach, the boss through every phase, the portal onward.
 - `node tools/pvp-test.js`: online matches with 3 players as pages in one browser, over a local stand-in for the network (`?net=local`).
   - It covers the lobby, settings and bots, the countdown, syncing fish and the sea, Power-up rain, shields, edge arrows, players eating players, respawns, the crown, the timer, results, rematch, Last Fish Standing, and the host leaving.
   - `--real` plays two pages over the real Supabase + WebRTC.

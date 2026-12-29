@@ -1246,6 +1246,7 @@ function updateShard(dt, live) {
 }
 // After the apex: with all five shards the orb opens a portal; without them the portal stays dark and the world
 // starts over (faster), keeping the shards you found.
+const seaName = () => `THE ${({ reef: 'REEF', kelp: 'FOREST' })[G.zone.key] ?? G.zone.name.toUpperCase()}`;
 function worldEnd() {
   const n = G.shards.size;
   if (G.stage) { // the Moray is beaten: with all five shards the portal opens, without them you go and find the rest
@@ -1253,7 +1254,7 @@ function worldEnd() {
     P.safe = 2;
     if (n >= LEVELS_PER_ZONE) return openPortal();
     G.phase = 'swim';
-    banner(`THE ${G.zone.key === 'reef' ? 'REEF' : 'FOREST'} IS YOURS!`, `The portal needs ${LEVELS_PER_ZONE - n} more shard${LEVELS_PER_ZONE - n > 1 ? 's' : ''}. Follow the arrow`, 3500);
+    banner(`${seaName()} IS YOURS!`, `The portal needs ${LEVELS_PER_ZONE - n} more shard${LEVELS_PER_ZONE - n > 1 ? 's' : ''}. Follow the arrow`, 3500);
     return;
   }
   if (n < LEVELS_PER_ZONE) return levelCleared('ZONE CLEAR!', ` · the portal is dark: ${n}/${LEVELS_PER_ZONE} shards`);
@@ -1359,7 +1360,7 @@ function backToReef() {
   for (let i = 0; i < 18; i++) spawn(true);
   G.phase = 'fadein';
   G.phaseT = FADE_IN_T;
-  banner(`BACK TO THE ${G.zone.key === 'reef' ? 'REEF' : 'FOREST'}`, `Size ${P.tier}. Keep growing`, 1800);
+  banner(`BACK TO ${seaName()}`, `Size ${P.tier}. Keep growing`, 1800);
 }
 // A bonus round: the level you just cleared again, without its dangers, against the clock.
 function startBonus(kind) {

@@ -15,7 +15,8 @@ const SHAPES = {
   eel: { h: 0.14, nose: 0.6, tail: 'point' },
   orca: { h: 0.4, nose: 0.3, tail: 'fork' },
 };
-const SHARKS = new Set(['reefshark', 'tiger', 'whaleshark', 'bullshark', 'hammerhead', 'apex-greatwhite', 'class-shark']);
+const SHARKS = new Set(['reefshark', 'tiger', 'whaleshark', 'bullshark', 'hammerhead', 'apex-greatwhite', 'class-shark',
+  'thresher', 'blueshark', 'mako', 'whitetip', 'porbeagle', 'sleepershark', 'sixgill']);
 // A species with its own outline (looks.js) uses that; the rest are built from a shape above.
 const shapeOf = spec => (LOOKS[spec.key] ? { ...SHAPES[spec.shape], ...LOOKS[spec.key], own: true } : SHAPES[spec.shape]);
 const BOX = 1.7; // a sprite's width and height in body lengths (room for bills, saws and long fins)
@@ -162,7 +163,7 @@ function paintFish(g, spec, variant, part = null) {
   g.clip();
   if (sh.own) sh.marks?.(g, h, n => css(golden ? 0xd99a10 : variant === 'bad' ? mix(n, 0x8a22d0, 0.5) : variant === 'giant' ? darken(n, 0.28) : n, golden ? 0.55 : 0.94));
   else if (stripe !== null && stripe !== undefined) markings(g, spec, sh, stripe);
-  if (spec.shape === 'orca') { // the white eye patch, saddle and belly
+  if (spec.shape === 'orca' && !sh.own) { // the white eye patch, saddle and belly
     g.fillStyle = css(belly);
     g.beginPath(); g.ellipse(0.24, -h * 0.34, 0.09, 0.038, -0.25, 0, Math.PI * 2); g.fill();
     path(g, [[0.5, 0.05], [0.2, h * 0.2, -0.02, h * 0.38], [-0.12, h * 0.05, -0.28, h * 0.02], [-0.12, h * 0.5, -0.16, h], [0.5, h]]);
@@ -615,9 +616,11 @@ function drawFish(g, o) {
   g.restore();
 }
 
-// A jellyfish at size 1: a see-through glowing bell and tentacles that trail and wave.
+// A jellyfish at size 1: a see-through glowing bell and tentacles that trail and wave. spec.style changes the build:
+// float (a sail of gas on the surface, long blue strings), crown (a grooved, spiky-edged bell), ribs (a clear dome
+// full of fine lines), comb (an egg with shimmering rainbow rows and two strings), veil (a wide hat over long ribbons).
 function drawJelly(g, o) {
-  const s = o.spec;
+  const s = o.spec, style = s.style ?? 'bell', t = o.swim;
   g.save();
   g.scale(o.pitch.scale.x, o.pitch.scale.y);
   const glow = g.createRadialGradient(0, 0.1, 0.05, 0, 0.1, 0.75);
@@ -625,26 +628,62 @@ function drawJelly(g, o) {
   glow.addColorStop(1, css(s.body, 0));
   disc(g, 0, 0.1, 0.75, glow);
   g.lineCap = 'round';
-  for (let i = 0; i < 9; i++) {
-    const x = -0.34 + i * 0.085, len = 0.62 + (i % 3) * 0.14, sway = Math.sin(o.swim + i * 0.9) * 0.08 + o.tail.rotation.z * 0.5;
-    g.strokeStyle = css(s.fin, 0.8);
-    g.lineWidth = i % 2 ? 0.014 : 0.026;
-    g.beginPath();
-    g.moveTo(x, 0.02);
-    g.bezierCurveTo(x + sway, -len * 0.35, x - sway, -len * 0.7, x + sway * 1.4, -len);
-    g.stroke();
-  }
+  const strings = (n, spread, length, wide) => {
+    for (let i = 0; i < n; i++) {
+      const x = -spread + i * 2 * spread / Math.max(1, n - 1), len = length * (0.8 + (i % 3) * 0.18), sway = Math.sin(t + i * 0.9) * 0.08 + o.tail.rotation.z * 0.5;
+      g.strokeStyle = css(i % 2 ? s.fin : lighten(s.fin, 0.25), 0.8);
+      g.lineWidth = i % 2 ? wide * 0.55 : wide;
+      g.beginPath();
+      g.moveTo(x, 0.02);
+      g.bezierCurveTo(x + sway, -len * 0.35, x - sway, -len * 0.7, x + sway * 1.4, -len);
+      g.stroke();
+    }
+  };
+  if (style === 'veil') for (const [x, k] of [[-0.12, 0], [0.12, 2]]) { // two long ribbons, thinning to a point
+    const sway = Math.sin(t * 0.7 + k) * 0.1;
+    g.beginPath(); g.moveTo(x - 0.1, 0.05); g.bezierCurveTo(x - 0.16 + sway, -0.4, x + 0.1 - sway, -0.7, x + sway * 1.6, -1.15);
+    g.bezierCurveTo(x + 0.2 - sway, -0.7, x + sway, -0.4, x + 0.1, 0.05); g.closePath();
+    g.fillStyle = css(k ? s.fin : darken(s.body, 0.15), 0.8); g.fill();
+  } else if (style === 'comb') strings(2, 0.14, 0.75, 0.016);
+  else strings(style === 'float' ? 7 : style === 'crown' ? 8 : 9, style === 'float' ? 0.24 : 0.34, style === 'float' ? 0.95 : style === 'ribs' ? 0.55 : 0.7, style === 'crown' ? 0.034 : 0.026);
   const grad = g.createRadialGradient(-0.12, 0.28, 0.02, 0, 0.1, 0.55);
-  grad.addColorStop(0, css(s.belly, 0.95));
-  grad.addColorStop(0.55, css(s.body, 0.72));
-  grad.addColorStop(1, css(s.fin, 0.85));
+  const clear = style === 'ribs' || style === 'comb' ? 0.55 : 1;
+  grad.addColorStop(0, css(s.belly, 0.95 * clear));
+  grad.addColorStop(0.55, css(s.body, 0.72 * clear));
+  grad.addColorStop(1, css(s.fin, 0.85 * clear));
+  const line = css(darken(s.fin, 0.35), 0.9);
   g.beginPath();
-  g.moveTo(-0.5, 0);
-  g.bezierCurveTo(-0.52, 0.52, 0.52, 0.52, 0.5, 0);
-  for (let i = 0; i < 5; i++) g.quadraticCurveTo(0.4 - i * 0.2, 0.1, 0.3 - i * 0.2, 0);
+  if (style === 'float') {
+    g.moveTo(-0.48, 0.02); g.quadraticCurveTo(-0.3, 0.16, -0.18, 0.3); g.quadraticCurveTo(0.02, 0.5, 0.2, 0.36); g.quadraticCurveTo(0.42, 0.2, 0.46, 0.04); g.quadraticCurveTo(0, -0.1, -0.48, 0.02);
+  } else if (style === 'comb') g.ellipse(0, 0.08, 0.3, 0.42, 0, 0, Math.PI * 2);
+  else if (style === 'crown') {
+    g.moveTo(-0.44, -0.04); g.bezierCurveTo(-0.5, 0.34, -0.2, 0.5, 0, 0.52); g.bezierCurveTo(0.2, 0.5, 0.5, 0.34, 0.44, -0.04);
+    for (let i = 0; i < 6; i++) { const x = 0.44 - i * 0.147; g.lineTo(x - 0.05, 0.08); g.lineTo(x - 0.147, i === 5 ? -0.04 : -0.07); }
+  } else if (style === 'veil') {
+    g.moveTo(-0.56, 0.02); g.bezierCurveTo(-0.42, 0.42, 0.42, 0.42, 0.56, 0.02); g.quadraticCurveTo(0.28, 0.1, 0, 0.03); g.quadraticCurveTo(-0.28, 0.1, -0.56, 0.02);
+  } else {
+    g.moveTo(-0.5, 0);
+    g.bezierCurveTo(-0.52, 0.52, 0.52, 0.52, 0.5, 0);
+    for (let i = 0; i < 5; i++) g.quadraticCurveTo(0.4 - i * 0.2, 0.1, 0.3 - i * 0.2, 0);
+  }
   g.closePath();
-  ink(g, grad, 0.018, css(darken(s.fin, 0.35), 0.9));
-  for (let i = 0; i < 4; i++) disc(g, -0.21 + i * 0.14, 0.17 + (i % 2) * 0.06, 0.035, css(0xffffff, 0.55));
+  ink(g, grad, 0.018, line);
+  if (style === 'float') { // the pink ridge along the sail
+    g.beginPath(); g.moveTo(-0.4, 0.08); g.quadraticCurveTo(-0.08, 0.5, 0.14, 0.4); g.quadraticCurveTo(0.3, 0.32, 0.4, 0.12);
+    g.strokeStyle = css(s.belly, 0.95); g.lineWidth = 0.035; g.stroke();
+    for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(-0.2 + i * 0.12, 0.05); g.lineTo(-0.14 + i * 0.1, 0.3); g.strokeStyle = css(0xffffff, 0.4); g.lineWidth = 0.014; g.stroke(); }
+  } else if (style === 'comb') for (let i = 0; i < 4; i++) for (let j = 0; j < 9; j++) { // rainbow lights running down each row
+    const x = (-0.75 + i * 0.5) * 0.3 * Math.sqrt(1 - ((j - 4) / 5.2) ** 2), y = 0.4 - j * 0.08;
+    disc(g, x, y, 0.017, `hsla(${(j * 40 + i * 30 + t * 40) % 360},100%,72%,0.95)`);
+  } else if (style === 'crown') {
+    for (const x of [-0.26, -0.09, 0.09, 0.26]) { g.beginPath(); g.moveTo(x * 1.25, 0.04); g.quadraticCurveTo(x * 1.2, 0.3, x * 0.4, 0.46); g.strokeStyle = css(darken(s.fin, 0.2), 0.7); g.lineWidth = 0.02; g.stroke(); }
+    g.beginPath(); g.moveTo(-0.42, 0.13); g.quadraticCurveTo(0, 0.06, 0.42, 0.13); g.strokeStyle = css(s.belly, 0.8); g.lineWidth = 0.02; g.stroke();
+  } else if (style === 'ribs') {
+    for (let i = 0; i < 9; i++) { const x = -0.4 + i * 0.1; g.beginPath(); g.moveTo(x, 0.05); g.quadraticCurveTo(x * 1.05, 0.26, x * 0.2, 0.36); g.strokeStyle = css(s.belly, 0.6); g.lineWidth = 0.011; g.stroke(); }
+    for (let i = 0; i < 9; i++) disc(g, -0.42 + i * 0.105, 0.045, 0.02, css(lighten(s.body, 0.5), 0.6 + 0.4 * Math.sin(t * 2 + i)));
+  } else if (style === 'veil') {
+    for (let i = 0; i < 7; i++) { const x = -0.42 + i * 0.14; g.beginPath(); g.moveTo(x, 0.08); g.quadraticCurveTo(x, 0.22, x * 0.3, 0.3); g.strokeStyle = css(s.belly, 0.45); g.lineWidth = 0.014; g.stroke(); }
+  } else for (let i = 0; i < 4; i++) disc(g, -0.21 + i * 0.14, 0.17 + (i % 2) * 0.06, 0.035, css(0xffffff, 0.55));
   g.restore();
 }
 

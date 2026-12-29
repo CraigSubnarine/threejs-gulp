@@ -223,8 +223,16 @@ function createArcade(game, onChange = () => {}) {
     if (!document.querySelector('[data-arcade-suggest], .arcade-flag')) document.body.insertAdjacentHTML('beforeend', FLAG_BUTTON);
     for (const b of document.querySelectorAll('[data-arcade-suggest], .arcade-flag')) {
       if (!b.innerHTML.trim()) b.innerHTML = ARCADE_FLAG;
+      let pressed = false; // a press that began elsewhere (a pause button the flag has just slid over) doesn't count
+      b.addEventListener('pointerdown', () => { pressed = true; });
       for (const t of ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend']) b.addEventListener(t, e => e.stopPropagation()); // never steers or fires
-      b.addEventListener('click', e => { e.stopPropagation(); b.blur(); account.openSuggest(); }); // blur: Space and Enter go back to the game after
+      b.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!pressed && e.detail) return;
+        pressed = false;
+        b.blur();
+        account.openSuggest();
+      }); // blur: Space and Enter go back to the game after
     }
   }
   return account;

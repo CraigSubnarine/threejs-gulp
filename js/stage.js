@@ -1,4 +1,4 @@
-// Gulp! a sea as one continuous stage (the Sunny Reef and the Kelp Forest): one deep sea, no level breaks. You start near the top among small fish
+// Gulp! a sea as one continuous stage (every zone in data.js): one deep sea, no level breaks. You start near the top among small fish
 // and grow through STAGE.sizes sizes; bigger fish live further down. Go below the depth your size is ready for and a
 // warning shows and hunters come for you. The numbers are STAGE in data.js. A fish's tier here is its rank on the
 // size ladder, and your tier is your size, so "bigger eats smaller" works as it does everywhere else.
