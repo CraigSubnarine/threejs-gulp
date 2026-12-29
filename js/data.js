@@ -154,10 +154,10 @@ const ZONES = [
     // tell: seconds of shaking before a lunge. Taunts are original lines.
     // lair: it lives in the level's wreck and strikes out of its holes (attacks: ambush, double) instead of chasing.
     // touch: its body's radius for bites, × its length (a slim serpent).
-    apex: { key: 'moray', name: 'The Giant Moray', short: 'Moray', size: 4.2, hp: 6, lunge: 2.6, tell: 0.9, lair: true, touch: 0.07,
+    apex: { key: 'moray', name: 'The Giant Moray', short: 'Moray', size: 4.2, hp: 6, lunge: 2.6, tell: 0.9, lair: true, touch: 0.085,
       phases: [['ambush'], ['ambush', 'double']],
       intro: 'You swam into MY wreck? Bold little snack.', rage: 'OW! Right, no more hiding.', defeat: 'Fine... the wreck is yours.',
-      spec: { shape: 'eel', serpent: true, thick: 0.05, body: 0x5f7f2c, belly: 0xd0dc80, fin: 0x445f1f, stripe: 0x3a5418 } }, // a long rippling serpent (makeSerpent in art.js)
+      spec: { shape: 'eel', serpent: true, thick: 0.085, body: 0x6c7a30, belly: 0xd9d492, fin: 0x55601f, stripe: 0x2f3b14 } }, // drawn by drawSerpent in art.js
     // The reef's size ladder, smallest first. Level 1 shows ranks 0-3, level 2 ranks 1-5 (1 = leftover snacks),
     // level 3 ranks 3-7, level 4 ranks 5-9, level 5 ranks 7-11. puffBy: how many sizes a puffer grows when it puffs up.
     fish: [

@@ -340,9 +340,14 @@ export function createExtras(api) {
     const r = X.mine.r, floor = floorY(m.x);
     g.lineCap = 'round';
     g.setLineDash([16, 12]);
-    g.globalAlpha = G.stage ? 0.45 : 1; // the stage's chains run a long way down: keep them faint
-    g.beginPath(); g.moveTo(m.x, m.y - r); g.quadraticCurveTo(m.x + Math.sin(G.t + m.phase) * 30, (m.y + floor) / 2, m.x, floor); line(g, '#2b3a44', G.stage ? 7 : 11);
-    g.globalAlpha = 1;
+    // The stage's chains run a long way down: there they fade out below the mine, not dashed lines down the whole screen.
+    let chain = '#2b3a44';
+    if (G.stage) {
+      chain = g.createLinearGradient(0, m.y - r, 0, m.y - r - 260);
+      chain.addColorStop(0, 'rgba(43,58,68,0.8)');
+      chain.addColorStop(1, 'rgba(43,58,68,0)');
+    }
+    g.beginPath(); g.moveTo(m.x, m.y - r); g.quadraticCurveTo(m.x + Math.sin(G.t + m.phase) * 30, (m.y + floor) / 2, m.x, floor); line(g, chain, G.stage ? 8 : 11);
     g.setLineDash([]);
     g.save();
     g.translate(m.x, m.y);

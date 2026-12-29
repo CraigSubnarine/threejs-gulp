@@ -367,30 +367,35 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
     const edge = (side, k = 1) => ys.map(y => [sx(v, mid(y) + side * half(y, side) * k, 1), sy(v, y, 1)]);
     const trace = (a, b) => { g.beginPath(); [...a, ...b.reverse()].forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...p)); g.closePath(); };
     const tint = (color, y, amount) => css(mix(color, waterAt(water, y), amount));
-    const fill = g.createLinearGradient(0, sy(v, top, 1), 0, sy(v, bottom, 1));
-    fill.addColorStop(0, tint(0x4f6c78, top, 0.42));
-    fill.addColorStop(1, tint(0x3f5864, bottom, 0.42));
+    // Solid just under its rock, then melting into the murk: otherwise the sea floor is a fence of stripes.
+    const near = y => Math.max(0, Math.min(1, 1 - (s.y - y) / 800));
+    const down = stops => {
+      const grad = g.createLinearGradient(0, sy(v, s.y, 1), 0, sy(v, s.y - 800, 1));
+      stops.forEach((c, i) => grad.addColorStop(i, c));
+      return grad;
+    };
+    const stone = mix(0x4a6672, waterAt(water, s.y), 0.42), fill = down([css(stone), css(stone, 0.12)]);
     trace(edge(-1), edge(1));
     g.fillStyle = fill;
     g.fill();
     trace(edge(1, 0.15), edge(1)); // the side away from the light
-    g.fillStyle = 'rgba(5,22,36,0.22)';
+    g.fillStyle = down(['rgba(5,22,36,0.22)', 'rgba(5,22,36,0)']);
     g.fill();
     trace(edge(-1), edge(-1, 0.62)); // and the side towards it
-    g.fillStyle = 'rgba(200,238,255,0.12)';
+    g.fillStyle = down(['rgba(200,238,255,0.12)', 'rgba(200,238,255,0)']);
     g.fill();
     for (let n = Math.floor(top / 155); n * 155 > bottom; n--) { // layers, and weed on some of the ledges
       const y = n * 155 + Math.sin(n * 12.7 + s.phase) * 40;
-      if (y > s.y || y < low) continue;
+      if (y > s.y || y < low || !near(y)) continue;
       const side = n % 2 ? 1 : -1, w = half(y, side), x = mid(y);
       g.beginPath();
       g.moveTo(sx(v, x + side * w, 1), sy(v, y, 1));
       g.quadraticCurveTo(sx(v, x + side * w * 0.4, 1), sy(v, y - 34, 1), sx(v, x - side * w * 0.25, 1), sy(v, y - 16, 1));
-      g.strokeStyle = 'rgba(5,22,36,0.3)';
+      g.strokeStyle = `rgba(5,22,36,${0.3 * near(y)})`;
       g.lineWidth = Math.max(1, 7 * v.px);
       g.lineCap = 'round';
       g.stroke();
-      if (((n * 7 + Math.floor(s.phase * 5)) % 4 + 4) % 4) continue;
+      if (near(y) < 0.35 || ((n * 7 + Math.floor(s.phase * 5)) % 4 + 4) % 4) continue;
       g.strokeStyle = tint(n % 3 ? 0x3f9a72 : 0xc77892, y, 0.3);
       g.lineWidth = Math.max(1, 9 * v.px);
       for (const [dx, dy] of [[14, 52], [34, 34], [40, 8]]) {
@@ -533,8 +538,10 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
 
   function drawFront(g, v) {
     for (const p of front) {
-      const k = 1.3, scale = p.s * v.px * k, w = p.sp.w * scale, h = p.sp.h * scale, X = sx(v, p.x, k), Y = sy(v, BASE - 110, k);
+      const k = 1.3, scale = p.s * v.px * k, w = p.sp.w * scale, h = p.sp.h * scale, X = sx(v, p.x, k);
+      let Y = sy(v, BASE - 110, k);
       if (X + w / 2 < 0 || X - w / 2 > v.w || Y - h > v.h) continue;
+      Y = Math.max(Y, v.h + 2); // never a flat-bottomed tuft hanging over the sand
       g.drawImage(p.sp.c, X - w / 2, Y - h, w, h);
     }
     const wrap = a => a - Math.floor(a);

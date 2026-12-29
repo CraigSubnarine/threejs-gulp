@@ -656,60 +656,136 @@ function drawJelly(g, o) {
   g.restore();
 }
 
-// The Giant Moray at length 1: a long rippling body (segs move it) with a head and a jaw that gapes.
+// The Giant Moray at length 1, drawn like the real thing: one thick muscular body (segs ripple it) running into a
+// heavy head with long jaws that gape, fang teeth, tube nostrils, a gill hole, a low fin all down its back and
+// mottled skin.
 function drawSerpent(g, o) {
-  const s = o.spec, thick = s.thick ?? 0.05, n = o.segs.length;
+  const s = o.spec, T = s.thick ?? 0.09, n = o.segs.length;
   g.save();
   orient(g, o);
-  const pts = o.segs.map((seg, i) => {
-    const t = i / (n - 1);
-    return { x: 0.36 - i * 0.88 / (n - 1), y: -seg.position.y, r: thick * (1 - t ** 1.6 * 0.82) * 1.15 };
-  });
-  const flash = o.flash, body = mix(s.body, 0xff2030, flash), line = css(OUTLINE, 0.9);
-  const run = (k, shift = 0) => pts.map(p => [p.x, p.y + k * p.r + shift]);
-  g.beginPath(); // the fin along its back
-  run(-1.85).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  run(-0.4).reverse().forEach(([x, y]) => g.lineTo(x, y));
-  g.closePath();
-  ink(g, css(mix(s.fin, 0xff2030, flash)), 0.006, line);
-  g.beginPath();
-  run(-1).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  const tip = pts[n - 1];
-  g.lineTo(tip.x - 0.035, tip.y);
-  run(1).reverse().forEach(([x, y]) => g.lineTo(x, y));
-  g.closePath();
-  ink(g, css(body), 0.007, line);
-  for (const [k, shade, width] of [[-0.5, 'rgba(255,255,255,0.34)', 0.5], [0.55, css(OUTLINE, 0.3), 0.7]]) { // lit from above
-    g.strokeStyle = shade;
-    g.lineCap = 'round';
-    g.lineWidth = thick * width;
+  const flash = o.flash, col = c => css(mix(c, 0xff2030, flash)), line = css(OUTLINE, 0.9);
+  const ripple = i => -o.segs[i].position.y, hy = ripple(0);
+  // The body behind the head: thick to a blunt tail, a touch fuller at the nape.
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const x = 0.36 - i * 0.88 / (n - 1), t = (0.3 - x) / 0.82;
+    if (t >= 0) pts.push({ x, y: ripple(i), r: T * (1 - t * t * 0.68) * (1 + 0.1 * Math.sin(Math.PI * Math.min(1, t * 3))) });
+  }
+  const tail = pts[pts.length - 1];
+  const smooth = list => { // curve on through the points, from wherever the pen is
+    for (let i = 0; i < list.length - 1; i++) g.quadraticCurveTo(list[i][0], list[i][1], (list[i][0] + list[i + 1][0]) / 2, (list[i][1] + list[i + 1][1]) / 2);
+    g.lineTo(...list[list.length - 1]);
+  };
+  const H = (x, y) => [x, hy + y * T]; // a point on the head, its height in body half-widths
+  const back = pts.map(p => [p.x, p.y - p.r]), belly = pts.map(p => [p.x, p.y + p.r]);
+  // The fins: along the whole back, and under the rear half.
+  for (const [from, rise, side] of [[1, 0.55, -1], [Math.floor(pts.length * 0.5), 0.36, 1]]) {
+    const part = pts.slice(from), edge = part.map((p, i) => [p.x - 0.012, p.y + side * (p.r + T * rise * Math.sin(Math.PI * (0.12 + 0.82 * i / part.length)))]);
     g.beginPath();
-    run(k).slice(0, -2).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.moveTo(part[0].x, part[0].y + side * part[0].r * 0.7);
+    smooth([...edge, [tail.x - 0.03, tail.y]]);
+    smooth(part.map(p => [p.x, p.y + side * p.r * 0.5]).reverse());
+    g.closePath();
+    ink(g, col(s.fin), 0.005, line);
+    g.strokeStyle = css(OUTLINE, 0.3);
+    g.lineWidth = 0.003;
+    for (let i = 1; i < part.length; i++) { g.beginPath(); g.moveTo(part[i].x, part[i].y + side * part[i].r * 0.9); g.lineTo(...edge[i]); g.stroke(); }
+  }
+  const gape = 0.14 - o.jaw.rotation.z, hinge = H(0.365, 0.2);
+  const swing = (x, y) => { // a point of the lower jaw, swung open about its hinge
+    const [px, py] = H(x, y), c = Math.cos(gape), k = Math.sin(gape), dx = px - hinge[0], dy = py - hinge[1];
+    return [hinge[0] + dx * c - dy * k, hinge[1] + dx * k + dy * c];
+  };
+  const fang = (x, y, len, lean) => { // a thin hooked tooth: down from the upper jaw (len > 0), up from the lower
+    g.beginPath(); g.moveTo(x - 0.0045, y); g.quadraticCurveTo(x - lean, y + len * 0.6, x - lean * 1.6, y + len); g.quadraticCurveTo(x, y + len * 0.45, x + 0.0045, y); g.closePath();
+    g.fillStyle = '#f3efdc'; g.fill();
+  };
+  // Inside the mouth.
+  g.beginPath(); g.moveTo(...hinge); g.lineTo(...H(0.522, -0.18)); g.lineTo(...swing(0.515, 0.16)); g.closePath();
+  g.fillStyle = col(0x4a1420); g.fill();
+  // Lower jaw, then its teeth.
+  g.beginPath();
+  g.moveTo(...H(0.29, 0.3));
+  g.lineTo(...hinge);
+  g.quadraticCurveTo(...swing(0.44, 0.22), ...swing(0.516, 0.12));
+  g.quadraticCurveTo(...swing(0.532, 0.36), ...swing(0.49, 0.54));
+  g.quadraticCurveTo(...swing(0.42, 0.9), ...H(0.31, 1.02));
+  g.closePath();
+  ink(g, col(mix(s.body, s.belly, 0.25)), 0.006, line);
+  for (let i = 0; i < 9; i++) disc(g, ...swing(0.37 + i * 0.015, 0.5 + (i % 3) * 0.14), T * (0.05 + (i % 2) * 0.04), css(s.stripe, 0.45));
+  for (const [x, len] of [[0.502, 0.5], [0.478, 0.34], [0.456, 0.42], [0.434, 0.26], [0.414, 0.22]]) fang(...swing(x, 0.2), -len * T, 0.006);
+  // Head and body in one piece.
+  const outline = () => {
+    g.beginPath();
+    g.moveTo(tail.x - 0.026, tail.y);
+    g.quadraticCurveTo(tail.x - 0.026, tail.y - tail.r, tail.x, tail.y - tail.r);
+    smooth(back.slice().reverse());
+    g.bezierCurveTo(...H(0.34, -1.24), ...H(0.39, -1.2), ...H(0.425, -0.98)); // the heavy nape
+    g.quadraticCurveTo(...H(0.455, -0.78), ...H(0.483, -0.75));               // brow
+    g.quadraticCurveTo(...H(0.535, -0.62), ...H(0.53, -0.2));                 // blunt snout
+    g.quadraticCurveTo(...H(0.47, 0.06), ...hinge);                           // upper lip
+    g.quadraticCurveTo(...H(0.34, 0.75), pts[0].x, pts[0].y + pts[0].r);      // throat
+    smooth(belly.slice(1));
+    g.quadraticCurveTo(tail.x - 0.026, tail.y + tail.r, tail.x - 0.026, tail.y);
+    g.closePath();
+  };
+  outline();
+  const skin = g.createLinearGradient(0, hy - T * 1.2, 0, hy + T * 1.1); // dark back, pale belly
+  skin.addColorStop(0, col(darken(s.body, 0.3)));
+  skin.addColorStop(0.5, col(s.body));
+  skin.addColorStop(1, col(mix(s.body, s.belly, 0.6)));
+  g.fillStyle = skin;
+  g.fill();
+  g.save();
+  g.clip();
+  const rnd = k => { const v = Math.sin(k * 91.7) * 4375.85; return v - Math.floor(v); };
+  const spine = [{ x: 0.47, y: hy, r: T * 0.8 }, { x: 0.41, y: hy, r: T }, { x: 0.35, y: hy, r: T }, ...pts];
+  spine.forEach((p, i) => { // mottling: irregular dark blotches and pale flecks that ride with the body
+    for (let j = 0; j < 9; j++) {
+      const k = i * 17 + j, x = p.x + (rnd(k) - 0.5) * 0.06, y = p.y + (rnd(k + 0.3) - 0.62) * 2 * p.r, size = p.r * (0.05 + rnd(k + 0.6) * (j < 5 ? 0.17 : 0.06));
+      g.beginPath();
+      g.ellipse(x, y, size * (1 + rnd(k + 0.8)), size, rnd(k + 0.9) * 3, 0, Math.PI * 2);
+      g.fillStyle = j < 5 ? css(s.stripe, 0.6) : css(s.belly, 0.6);
+      g.fill();
+    }
+  });
+  g.lineCap = 'round';
+  for (const [k, shade, width] of [[-0.55, 'rgba(255,255,255,0.16)', 0.42], [-0.62, 'rgba(255,255,255,0.22)', 0.14], [0.95, css(OUTLINE, 0.28), 0.6]]) { // wet and round
+    g.strokeStyle = shade;
+    g.lineWidth = T * width;
+    g.beginPath();
+    g.moveTo(...H(0.47, k * 0.85));
+    smooth(pts.slice(0, -1).map(p => [p.x, p.y + k * p.r]));
     g.stroke();
   }
-  for (let i = 1; i < n; i += 2) { // blotches and belly
-    const p = pts[i];
-    disc(g, p.x, p.y - p.r * 0.2, p.r * 0.45, css(s.stripe, 0.85));
-    disc(g, p.x + 0.015, p.y + p.r * 0.55, p.r * 0.28, css(s.belly, 0.8));
-  }
-  const jaw = -o.jaw.rotation.z, hy = 0;
-  g.save(); // lower jaw swings down about its hinge
-  g.translate(0.36, hy + thick * 0.35);
-  g.rotate(jaw);
-  path(g, [[0, -thick * 0.2], [0.07, -thick * 0.3, 0.135, 0], [0.1, thick * 0.9, 0, thick * 0.8]]);
-  ink(g, css(body), 0.006, line);
-  g.fillStyle = '#fff';
-  for (let k = 0; k < 6; k++) { const x = 0.035 + k * 0.016; path(g, [[x, -thick * 0.25], [x + 0.005, -thick * 0.62], [x + 0.01, -thick * 0.25]]); g.fill(); }
   g.restore();
-  path(g, [[0.33, -thick * 1.3], [0.46, -thick * 1.5, 0.52, -thick * 0.1], [0.45, thick * 0.3, 0.34, thick * 0.5], [0.3, 0, 0.33, -thick * 1.3]]);
-  ink(g, css(body), 0.007, line);
-  g.fillStyle = '#fff';
-  for (let k = 0; k < 6; k++) { const x = 0.4 + k * 0.016; path(g, [[x, thick * 0.2], [x + 0.005, thick * 0.62], [x + 0.01, thick * 0.2]]); g.fill(); }
-  disc(g, 0.44, -thick * 0.62, thick * 0.34, '#ffe14a');
-  disc(g, 0.448, -thick * 0.62, thick * 0.16, '#10131f');
+  outline();
   g.strokeStyle = line;
-  g.lineWidth = 0.008;
-  g.beginPath(); g.moveTo(0.41, -thick * 1.25); g.lineTo(0.475, -thick * 0.82); g.stroke();
+  g.lineWidth = 0.007;
+  g.lineJoin = 'round';
+  g.stroke();
+  g.strokeStyle = css(OUTLINE, 0.3);
+  g.lineWidth = 0.004;
+  g.lineCap = 'round';
+  for (const [x, a, b] of [[0.33, -0.6, 0.65], [0.3, -0.4, 0.75]]) { // skin folds behind the head
+    g.beginPath(); g.moveTo(...H(x, a)); g.quadraticCurveTo(...H(x - 0.022, (a + b) / 2), ...H(x - 0.004, b)); g.stroke();
+  }
+  g.beginPath(); g.moveTo(...H(0.522, -0.2)); g.quadraticCurveTo(...H(0.45, 0.0), ...H(0.35, 0.3)); g.stroke(); // the line of the mouth runs back past the eye
+  g.beginPath(); g.ellipse(...H(0.31, 0.12), 0.008, T * 0.17, -0.3, 0, Math.PI * 2); g.fillStyle = css(OUTLINE, 0.9); g.fill(); // gill hole
+  for (const [x, len] of [[0.51, 0.52], [0.488, 0.34], [0.466, 0.44], [0.443, 0.26], [0.422, 0.22], [0.402, 0.18]]) fang(...H(x, -0.2 + (0.51 - x) * 3.4), len * T, 0.007);
+  for (const [x, y, dx, dy] of [[0.519, -0.52, 0.01, -0.09], [0.492, -0.72, 0.001, -0.08]]) { // tube nostrils
+    g.beginPath(); g.moveTo(...H(x, y)); g.lineTo(...H(x + dx, y + dy));
+    g.strokeStyle = line; g.lineWidth = 0.012; g.stroke();
+    g.strokeStyle = col(s.belly); g.lineWidth = 0.006; g.stroke();
+  }
+  const [ex, ey] = H(0.47, -0.45);
+  disc(g, ex, ey, T * 0.21, line);
+  disc(g, ex, ey, T * 0.17, col(0xd9d27a));
+  disc(g, ex + T * 0.02, ey, T * 0.085, '#0b0d16');
+  disc(g, ex - T * 0.035, ey - T * 0.06, T * 0.035, 'rgba(255,255,255,0.9)');
+  g.strokeStyle = line;
+  g.lineWidth = 0.007;
+  g.beginPath(); g.moveTo(...H(0.438, -0.72)); g.quadraticCurveTo(...H(0.47, -0.76), ...H(0.502, -0.56)); g.stroke(); // hooded brow
   g.restore();
 }
 
