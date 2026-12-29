@@ -220,14 +220,14 @@ const seedLevel = () => (G.stage ? G.world * LEVELS_PER_ZONE + 1 : G.level); // 
 
 // Build one level: its scenery, its fish, its spawner. You start it at tier 1.
 function startLevel() {
-  G.stage = G.mode === 'play' && !G.pvp && !G.bonus && !G.trial && !window.classicLevels && G.world % ZONES.length === 0; // classicLevels: the playtest's switch for the level-by-level game
+  G.stage = G.mode === 'play' && !G.pvp && !G.bonus && !G.trial && !window.classicLevels; // classicLevels: the playtest's switch for the level-by-level game
   const info = levelInfo(G.level, G.world);
   removeApex();
   removePortal();
   G.scenery?.dispose();
   WORLD.y = G.stage ? STAGE.depth : SHALLOW;
   let spot = info.spot;
-  if (G.stage) spot = { ...info.zone.levels[0], sub: 'Start in the shallows. Grow to go deeper', floating: STAGE.floating, spires: 16, water: { top: 0x8be3f2, bottom: 0x06223e } };
+  if (G.stage) { const st = info.zone.stage; spot = { ...info.zone.levels[st.at], ...st.spot, sub: st.sub, floating: STAGE.floating }; }
   const lap = Math.floor(G.world / ZONES.length);
   if (lap > 0) { // the worlds have come round again: the same zone, its water tinted round the colour wheel
     const w = spot.water ?? info.zone.water, hue = c => hueShift(c, SHARDS.worldHue * lap);
@@ -1251,7 +1251,7 @@ function worldEnd() {
     P.safe = 2;
     if (n >= LEVELS_PER_ZONE) return openPortal();
     G.phase = 'swim';
-    banner('THE REEF IS YOURS!', `The portal needs ${LEVELS_PER_ZONE - n} more shard${LEVELS_PER_ZONE - n > 1 ? 's' : ''}. Follow the arrow`, 3500);
+    banner(`THE ${G.zone.key === 'reef' ? 'REEF' : 'FOREST'} IS YOURS!`, `The portal needs ${LEVELS_PER_ZONE - n} more shard${LEVELS_PER_ZONE - n > 1 ? 's' : ''}. Follow the arrow`, 3500);
     return;
   }
   if (n < LEVELS_PER_ZONE) return levelCleared('ZONE CLEAR!', ` · the portal is dark: ${n}/${LEVELS_PER_ZONE} shards`);
@@ -1339,12 +1339,12 @@ function swapLevel() {
   P.len = len;
   G.phase = 'fadein';
   G.phaseT = FADE_IN_T;
-  banner(G.newWorld ? `WORLD ${G.world + 1}` : G.zone.name.toUpperCase(), G.stage ? `${G.zone.name} again, faster this time\nFive new shards are hidden from the shallows to the deep` : `${G.newWorld ? `${G.zone.name} · ` : ''}Level ${G.index + 1}/${LEVELS_PER_ZONE} · ${G.spot.name}
+  banner(G.newWorld ? `WORLD ${G.world + 1}` : G.zone.name.toUpperCase(), G.stage ? `${G.world < ZONES.length ? 'A new sea: you start small again' : `${G.zone.name} again, faster this time`}\nFive new shards are hidden from the shallows to the deep` : `${G.newWorld ? `${G.zone.name} · ` : ''}Level ${G.index + 1}/${LEVELS_PER_ZONE} · ${G.spot.name}
 ${shardNote()}`, 2600);
   G.newWorld = false;
   jingle([392, 523, 659], 110);
 }
-// After a stage bonus round: the same reef, you where you left off.
+// After a stage bonus round: the same sea, you where you left off.
 function backToReef() {
   const { meter, ...you } = G.resume;
   G.bonus = G.resume = null;
@@ -1357,7 +1357,7 @@ function backToReef() {
   for (let i = 0; i < 18; i++) spawn(true);
   G.phase = 'fadein';
   G.phaseT = FADE_IN_T;
-  banner('BACK TO THE REEF', `Size ${P.tier}. Keep growing`, 1800);
+  banner(`BACK TO THE ${G.zone.key === 'reef' ? 'REEF' : 'FOREST'}`, `Size ${P.tier}. Keep growing`, 1800);
 }
 // A bonus round: the level you just cleared again, without its dangers, against the clock.
 function startBonus(kind) {
@@ -1509,7 +1509,7 @@ function startRun(seed = Math.floor(Math.random() * 1e9), classKey = 'shark', tr
     surface: 'Swim up hard to leap out and catch insects. A red "!" means a seabird is about to dive',
     tricks: 'SUCK pulls small fish in. The green-and-purple fish flip your controls. Grab the ♥ and the pink Grow Fish',
   };
-  banner(trial ? 'TRY IT' : G.zone.name.toUpperCase(), trial ? hints[trial] : G.stage ? 'Small fish live up here, big ones down deep.\nGrow to go deeper. The Moray waits at the bottom.' : `Level 1/${LEVELS_PER_ZONE} · ${G.spot.name}
+  banner(trial ? 'TRY IT' : G.zone.name.toUpperCase(), trial ? hints[trial] : G.stage ? G.zone.stage.hint : `Level 1/${LEVELS_PER_ZONE} · ${G.spot.name}
 ${shardNote()}`, trial ? 5000 : G.stage ? 3600 : 2600);
   jingle([392, 523, 659], 110);
 }

@@ -792,7 +792,7 @@ async function run(browser, name, options) {
     return { small, big };
   });
   check(`${name}: a jellyfish stings (a stun, not death) and can't be eaten, even when you're bigger`, jelly.small.alive && jelly.small.stun && jelly.small.there && jelly.big.alive && jelly.big.stun && jelly.big.there, JSON.stringify(jelly));
-  await page.evaluate(() => { __clear(); __put('moonjelly', 220, 120, -1); __put('moonjelly', -260, -60, 1); __put('garibaldi', 160, -160, -1); __put('senorita', -200, 180, 1); __step(60); });
+  await page.evaluate(() => { __clear(); __put('moonjelly', 220, 120, -1); __put('moonjelly', -260, -60, 1); __put('treefish', 160, -160, -1); __put('seahorse', -200, 180, 1); __step(60); });
   await shot('15-kelp');
   for (const lv of [2, 3, 4, 5]) {
     const st = await page.evaluate(() => __clearLevel());
@@ -802,7 +802,7 @@ async function run(browser, name, options) {
     check(`${name}: kelp level ${lv} is ${info.spot}`, info.zone === 'Kelp Forest' && info.index === lv - 1, JSON.stringify(info));
     await shot(`16-kelp${lv}`);
   }
-  const leopard = await page.evaluate(() => {
+  const white = await page.evaluate(() => {
     for (let i = 0; i < 120 && game.G.phase !== 'swim'; i++) game.update(1 / 60);
     const P = __P();
     P.safe = 1e6;
@@ -826,10 +826,10 @@ async function run(browser, name, options) {
     }
     return { apex: true, name, seen: [...seen], fast: +(fast / PLAYER.speed).toFixed(2), edge };
   });
-  check(`${name}: the Kelp Forest's apex is the Leopard Shark`, leopard.apex && leopard.name === 'The Leopard Shark', JSON.stringify(leopard));
-  check(`${name}: its charge: it swims off screen, a "!" warns at the edge, then it charges straight across`, leopard.seen.includes('away') && leopard.seen.includes('tell') && leopard.edge && leopard.seen.includes('lunge') && leopard.fast > 2, JSON.stringify(leopard));
+  check(`${name}: the Kelp Forest's apex is the Great White`, white.apex && white.name === 'The Great White', JSON.stringify(white));
+  check(`${name}: its charge: it swims off screen, a "!" warns at the edge, then it charges straight across`, white.seen.includes('away') && white.seen.includes('tell') && white.edge && white.seen.includes('lunge') && white.fast > 2, JSON.stringify(white));
   await page.evaluate(() => { const A = game.G.apex; A.a = { ...A.a, phases: [['charge'], ['charge']] }; Object.assign(A, { mode: 'circle', t: 0 }); for (let i = 0; i < 200 && A.mode !== 'tell'; i++) game.update(1 / 60); __step(20); });
-  await shot('17-leopard');
+  await shot('17-greatwhite');
 
   // ---------- Classes ----------
   await tap('#pauseBtn');

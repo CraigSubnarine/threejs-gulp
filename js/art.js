@@ -15,7 +15,7 @@ const SHAPES = {
   eel: { h: 0.14, nose: 0.6, tail: 'point' },
   orca: { h: 0.4, nose: 0.3, tail: 'fork' },
 };
-const SHARKS = new Set(['reefshark', 'tiger', 'whaleshark', 'bullshark', 'hornshark', 'soupfin', 'sevengill', 'thresher', 'basking', 'apex-leopard', 'class-shark']);
+const SHARKS = new Set(['reefshark', 'tiger', 'whaleshark', 'bullshark', 'hammerhead', 'apex-greatwhite', 'class-shark']);
 // A species with its own outline (looks.js) uses that; the rest are built from a shape above.
 const shapeOf = spec => (LOOKS[spec.key] ? { ...SHAPES[spec.shape], ...LOOKS[spec.key], own: true } : SHAPES[spec.shape]);
 const BOX = 1.7; // a sprite's width and height in body lengths (room for bills, saws and long fins)
@@ -82,8 +82,7 @@ function tailFin(g, spec, sh, color) {
   if (spec.key === 'sunfish') return fin(g, [[-0.3, -0.24], [-0.47, -0.2, -0.45, -0.06], [-0.52, 0, -0.45, 0.07], [-0.48, 0.2, -0.3, 0.24]], color, [-0.2, 0]);
   if (spec.key === 'oarfish' || spec.key === 'sawfish') return fin(g, [[x, -0.03], [-0.5, -0.14, -0.58, -0.13], [-0.45, 0, -0.56, 0.1], [-0.46, 0.08, x, 0.03]], color, [x, 0]);
   if (sh.tail === 'shark') {
-    const long = spec.key === 'thresher' ? 1.9 : 1;
-    return fin(g, [[x, -0.04], [-0.44, -0.1 * long, -0.5 - 0.1 * long, -0.25 * long], [-0.47, -0.05, -0.45, 0], [-0.48, 0.06, -0.55, 0.15], [-0.43, 0.1, x, 0.04]], color);
+    return fin(g, [[x, -0.04], [-0.44, -0.1, -0.6, -0.25], [-0.47, -0.05, -0.45, 0], [-0.48, 0.06, -0.55, 0.15], [-0.43, 0.1, x, 0.04]], color);
   }
   if (sh.tail === 'fork') return fin(g, [[x, -0.035], [-0.46, -t * 0.55, -0.6, -t * 0.82], [-0.46, -t * 0.2, -0.46, 0], [-0.46, t * 0.2, -0.6, t * 0.82], [-0.46, t * 0.55, x, 0.035]], color, [x + 0.02, 0]);
   if (sh.tail === 'point') return fin(g, [[x, -h * 0.3], [-0.5, -h * 0.5, -0.6, 0], [-0.5, h * 0.5, x, h * 0.3]], color);
@@ -135,9 +134,6 @@ function paintFish(g, spec, variant, part = null) {
   if (variant === 'spiny') spikes(g, sh, 0.085, finC);
   if (sh.own) for (const f of [sh.tail, ...sh.fins, ...(sh.tips ? [sh.tips] : [])]) fin(g, f.p, f.c !== null && !golden && !variant ? f.c : finC, f.ray);
   else { tailFin(g, spec, sh, finC); dorsalFins(g, spec, sh, finC); }
-  if (spec.key === 'batray') { // wings, drawn as one swept diamond
-    fin(g, [[0.3, -0.04], [0.04, -0.2, -0.22, -0.52], [-0.2, -0.2, -0.34, 0], [-0.2, 0.2, -0.22, 0.52], [0.04, 0.2, 0.3, 0.04]], body, [0.1, 0]);
-  }
   if (spec.bill) fin(g, [[0.44, -0.035], [0.82, 0, 0.82, 0], [0.44, 0.035, 0.44, 0.035]], finC);
   if (spec.key === 'sawfish') {
     g.fillStyle = css(darken(finC, 0.2));
@@ -172,10 +168,7 @@ function paintFish(g, spec, variant, part = null) {
     path(g, [[0.5, 0.05], [0.2, h * 0.2, -0.02, h * 0.38], [-0.12, h * 0.05, -0.28, h * 0.02], [-0.12, h * 0.5, -0.16, h], [0.5, h]]);
     g.fill();
   }
-  if (spec.key === 'sevengill') for (let i = 0; i < 46; i++) {
-    disc(g, -0.34 + (i * 0.137) % 0.74, -h * 0.85 + ((i * 0.071) % 1) * h * 1.1, 0.011, css(0x2c3026, 0.85));
-  }
-  if (!golden && sh.h > 0.3 && !SHARKS.has(spec.key) && spec.shape !== 'orca') { // a hint of scales
+  if (!golden && !sh.smooth && sh.h > 0.3 && !SHARKS.has(spec.key) && spec.shape !== 'orca') { // a hint of scales
     g.strokeStyle = css(darken(body, 0.45), 0.2);
     g.lineWidth = 0.008;
     for (let row = -3; row <= 2; row++) for (let col = 0; col < 7; col++) {
@@ -216,7 +209,7 @@ function paintFish(g, spec, variant, part = null) {
   shine.addColorStop(1, 'rgba(255,255,255,0)');
   disc(g, 0, 0, 1, shine);
   g.restore();
-  if (!golden && sh.h > 0.3 && !SHARKS.has(spec.key) && spec.shape !== 'orca') { // scales catching the light
+  if (!golden && !sh.smooth && sh.h > 0.3 && !SHARKS.has(spec.key) && spec.shape !== 'orca') { // scales catching the light
     g.strokeStyle = 'rgba(255,255,255,0.65)';
     g.lineWidth = 0.011;
     g.lineCap = 'round';
@@ -250,7 +243,7 @@ function paintFish(g, spec, variant, part = null) {
   if (!want('side')) return;
   // Side fin.
   if (sh.own && sh.side !== undefined) { if (sh.side) fin(g, sh.side, SHARKS.has(spec.key) ? finC : lighten(finC, 0.12)); }
-  else if (sh.own || spec.key !== 'batray' && spec.shape !== 'eel') {
+  else if (sh.own || spec.shape !== 'eel') {
     const big = SHARKS.has(spec.key) || spec.shape === 'orca';
     if (big) fin(g, [[0.16, h * 0.35], [0.04, h + 0.1, -0.1, h + 0.14], [0.02, h * 0.6, 0.01, h * 0.3]], spec.shape === 'orca' ? body : finC);
     else fin(g, [[0.13, h * 0.12], [0.0, h * 0.62, -0.09, h * 0.5], [-0.04, h * 0.1, 0.05, h * 0.02]], lighten(finC, 0.12), [0.14, h * 0.1]);
@@ -262,10 +255,9 @@ function markings(g, spec, sh, stripe) {
   const h = sh.h / 2;
   if (spec.key === 'whaleshark') return;
   g.fillStyle = css(stripe, 0.92);
-  if (spec.key === 'apex-leopard' || spec.key === 'tiger') {
+  if (spec.key === 'tiger') {
     for (const x of spec.stripes) { // saddle blotches with spots under them
-      g.beginPath(); g.ellipse(x, -h * 0.72, 0.033, h * 0.55, spec.key === 'tiger' ? 0.25 : 0, 0, Math.PI * 2); g.fill();
-      if (spec.key === 'apex-leopard') disc(g, x + 0.04, h * 0.1, 0.022, css(stripe, 0.85));
+      g.beginPath(); g.ellipse(x, -h * 0.72, 0.033, h * 0.55, 0.25, 0, Math.PI * 2); g.fill();
     }
     return;
   }
@@ -285,7 +277,7 @@ function face(g, spec, sh, body, belly) {
   g.strokeStyle = css(darken(body, 0.5), 0.55);
   g.lineWidth = 0.012;
   if (spec.shape !== 'orca' && !(sh.own && sh.gill === null && !SHARKS.has(spec.key))) {
-    const slits = SHARKS.has(spec.key) ? (spec.key === 'sevengill' ? 7 : 4) : 1;
+    const slits = SHARKS.has(spec.key) ? 4 : 1;
     for (let i = 0; i < slits; i++) {
       g.beginPath();
       const gx = sh.gill ?? 0.19;
@@ -853,7 +845,7 @@ export function makeIcons(specs) {
   for (const s of specs) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, 96, 64);
-    const k = s.shape === 'jelly' ? 46 : s.bill || s.key === 'sawfish' ? 58 : Math.min(74, 52 / ((SHAPES[s.shape]?.h ?? 0.4) + 0.3));
+    const k = s.shape === 'jelly' ? 46 : s.bill || s.key === 'sawfish' ? 58 : Math.min(LOOKS[s.key]?.icon ?? 74, 52 / ((SHAPES[s.shape]?.h ?? 0.4) + 0.3));
     g.setTransform(k, 0, 0, k, 49, s.shape === 'jelly' ? 26 : 32);
     if (s.shape === 'jelly') {
       g.scale(1, -1);

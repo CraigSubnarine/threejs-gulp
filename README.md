@@ -20,7 +20,7 @@ No build step and no game engine: every fish and coral is drawn in code, and the
   - **The portal:** with all 5 shards it opens to another world's ocean.
   - **You:** a hexagon skill tree and four starters (Shark, Barracuda, Orca, Swordfish).
 
-  **The Kelp Forest** (world 2) has its own 5 levels and a 27-species size ladder. Kelp sways behind the play area. Jellyfish sting, and you can never eat them. The boss is the Leopard Shark, which charges across the screen. Next: the Open Sea as world 3. The full plan is in `GameDev/gulp-plan.md`.
+  **The Kelp Forest** (world 2) is a second deep stage with its own fish and boss: see "The continuous seas" below.
 
 ## How it plays
 
@@ -76,26 +76,10 @@ No build step and no game engine: every fish and coral is drawn in code, and the
   | 10-11 | whale sharks, sawfish, bull sharks, oarfish |
 
   Every level has at least one hunter bigger than you. A red "!" means one is chasing you; it gives up after a few seconds.
-- **The Kelp Forest (world 2):** 5 levels, each with its own landmark:
-  1. Kelp Edge: boulders and sand ripples.
-  2. Garibaldi Rocks: giant boulders with sea stars.
-  3. The Canopy: kelp mats under the surface.
-  4. Urchin Barren: purple urchins everywhere.
-  5. The Deep Stand: ancient thick kelp trunks.
-
-  The kelp sways slice by slice. Its fish, smallest first:
-
-  | Ranks | Species |
-  |---|---|
-  | 0-1 | anchovies, kelp blennies, señoritas, surfperch, moon jellies |
-  | 2-3 | garibaldi, kelp bass (hunter), blue rockfish, opaleye |
-  | 4-5 | sheephead, cabezon (hunter), halfmoon, lingcod (hunter), sea nettles |
-  | 6-7 | horn sharks (hunter), bat rays, giant sea bass (hunter), yellowtail |
-  | 8-9 | wolf eels (hunter), bonito, soupfin sharks (hunter), bluefin tuna, lion's mane jellies |
-  | 10-11 | sevengill sharks (hunter), opah, thresher sharks (hunter), basking sharks |
-
+- **The Kelp Forest (world 2):** its fish are listed under "The continuous seas". (The level-by-level version, which online
+  play and `tools/playtest.js` still use, has five landmarks: Kelp Edge, Urchin Rocks, The Canopy, Urchin Barren, The Deep Stand.)
   - **Jellyfish** (`behavior: 'jelly'`) drift in slow pulses. They can't be eaten at any size, and touching one stings: a 1 s stun and a shove (`JELLY` in `data.js`; Tough Skin halves it). They get their own pink chip on the food chain bar.
-  - **The Leopard Shark** is a chasing apex like the old Barracuda (circle, lunge, and a flurry in phase 2), plus a **charge**: it swims off the side of the screen, a "!" shows at the edge, then it charges straight across at your height.
+  - **The Great White** is a chasing apex like the old Barracuda (circle, lunge, and a flurry in phase 2), plus a **charge**: it swims off the side of the screen, a "!" shows at the edge, then it charges straight across at your height.
 - **Rare variants (8%):**
 
   | Variant | Effect |
@@ -211,14 +195,18 @@ zone is dark (eat glowing plankton to see further); swim up hard to leap for ins
 fish flip your controls; SUCK (E) pulls small fish in; bonus rounds follow levels 2 and 4; Extra Life bubbles and the Grow Fish.
 **Try the new stuff** on the main menu starts any of them straight away (those runs save no scores).
 
-## The continuous reef
-The Sunny Reef is one deep stage rather than the five levels described above (`js/stage.js`, numbers in `STAGE`):
+## The continuous seas
+The Sunny Reef and the Kelp Forest are each one deep stage rather than the five levels described above (`js/stage.js`,
+numbers in `STAGE`, each sea's look and words in its `stage` entry in `data.js`):
 - **Twelve sizes**, small fish near the surface and big ones further down. Go deeper than your size is ready for and a warning
-  shows and hunters come for you. Floating rocks stand on stone spires; each reef fish has its own silhouette (`js/looks.js`).
+  shows and hunters come for you. Floating rocks stand on stone spires; every fish has its own silhouette (`js/looks.js`).
 - **Five shards** at five depths (four on floating rocks, one in the wreck), marked on the depth gauge.
 - **Bonus rounds** at sizes 5 and 9, then back to where you were.
-- **The Giant Moray** wakes at size 12. With all five shards, beating it opens the portal; otherwise find the rest first.
-- **The Kelp Forest** behind the portal is still played in five levels, and the portal after it returns to a fresh, faster reef.
+- At size 12 the apex comes: **the Giant Moray** in the reef, **the Great White** in the forest. With all five shards, beating it
+  opens the portal to the other sea; otherwise find the rest first.
+- **Kelp Forest fish**, smallest first: Bay Pipefish, Clingfish, Seahorse, Lumpsucker, Fringehead, Kelpfish, Treefish, Market
+  Squid, Sea Dragon, Ratfish, Red Octopus, Barracuda, Guitarfish, King Salmon, Sturgeon, Angel Shark, Conger Eel, Harbor Seal,
+  Sea Lion, Swordfish, Manta Ray, Goblin Shark, Hammerhead, Megamouth. Jellyfish drift among them and sting.
 
-Check it with `node tools/stage-test.js`. `tools/playtest.js` tests the level-by-level game (`window.classicLevels`), which the
-Kelp Forest and online play still use.
+Check it with `node tools/stage-test.js`. `tools/playtest.js` tests the level-by-level game (`window.classicLevels`), which
+online play still uses.

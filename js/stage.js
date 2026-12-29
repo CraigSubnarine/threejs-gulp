@@ -1,4 +1,4 @@
-// Gulp! the Sunny Reef as one continuous stage: one deep sea, no level breaks. You start near the top among small fish
+// Gulp! a sea as one continuous stage (the Sunny Reef and the Kelp Forest): one deep sea, no level breaks. You start near the top among small fish
 // and grow through STAGE.sizes sizes; bigger fish live further down. Go below the depth your size is ready for and a
 // warning shows and hunters come for you. The numbers are STAGE in data.js. A fish's tier here is its rank on the
 // size ladder, and your tier is your size, so "bigger eats smaller" works as it does everywhere else.
@@ -59,6 +59,11 @@ export function createStage(api) {
     } else if (!deep && sp.tier > P.tier && rand() < 0.5) sp = pick(rand, Math.max(0, P.tier - 2)); // and not too many mouths
     const x0 = inside ? v.x0 + rand() * (v.x1 - v.x0) : dir > 0 ? v.x0 - 80 - len(sp.tier) : v.x1 + 80 + len(sp.tier);
     const x = inside && Math.abs(x0 - P.x) < 320 ? P.x + Math.sign(x0 - P.x || 1) * 320 : x0;
+    const stingers = G.zone.fish.filter(f => f.behavior === 'jelly');
+    if (!hunting && stingers.length && rand() < S.jellies) { // jellyfish: the little ones up top, the big ones down deep
+      const at = depthAt(y) * S.topRank;
+      sp = species(stingers.reduce((a, b) => (Math.abs(b.rank - at) < Math.abs(a.rank - at) ? b : a)));
+    }
     const count = sp.group ? sp.group[0] + Math.floor(rand() * (sp.group[1] - sp.group[0] + 1)) : 1;
     let variant = null;
     if (sp.behavior !== 'puff' && rand() < VARIANT_CHANCE * G.stats.variants) variant = ['golden', 'spiny', 'speedy'][Math.floor(rand() * 3)];

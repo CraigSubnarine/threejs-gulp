@@ -10,7 +10,7 @@ const settings = { sound: true, vibrate: true, cls: 'shark', zoom: 'normal', ...
 const saveSettings = () => store.set('gulp-settings', settings);
 const oldBest = store.get('gulp-best', {}); // step 1 saved "depth"; it's "level" now
 let best = { score: oldBest.score ?? 0, level: oldBest.level ?? oldBest.depth ?? 0 };
-// The leaderboard shows how big you got, out of the reef's sizes. It travels with the score as a short note.
+// The leaderboard shows how big you got, out of a sea's sizes. It travels with the score as a short note.
 const sizeNote = size => `size ${size}/${STAGE.sizes}`;
 // What unlocks classes, kept between runs: the furthest level reached and the best score in one run.
 const progress = { bestLevel: best.level, bestScore: best.score, ...store.get('gulp-progress', {}) };
@@ -494,7 +494,7 @@ async function postRun(score, size) {
 }
 // Called by the game when you get eaten.
 function runOver({ score, level, eatenBy, how, world = 1, shards = 0, size = 0 }) {
-  const before = unlockedClasses(), reached = world > 1 ? STAGE.sizes : size; // past the reef's portal you got to full size
+  const before = unlockedClasses(), reached = world > 1 ? STAGE.sizes : size; // past a portal you got to full size
   noteProgress({ level, score });
   const trial = game.G.trial, isBest = !trial && score > best.score;
   if (isBest) {

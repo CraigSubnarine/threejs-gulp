@@ -325,7 +325,7 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
   // Kelp: strands from the floor towards the surface that sway, in the two nearer layers.
   const kelp = [];
   if (spot.kelp) {
-    const tall = 2 * WORLD.y, strands = [0, 1, 2].map(() => paint(280, tall, 0.42, g => kelpStrand(g, R, pick(kelpColors), tall)));
+    const tall = 2 * WORLD.y, strands = [0, 1, 2].map(() => paint(280, tall, tall > 3000 ? 0.3 : 0.42, g => kelpStrand(g, R, pick(kelpColors), tall)));
     for (let layer = 1; layer < 3; layer++) {
       const hz = strands.map(s => fade(s, waterAt(water, 0), Math.min(0.9, LAYERS[layer].fade * 1.2)));
       for (let i = 0, n = Math.round(spot.kelp * WIDE * (layer === 1 ? 0.42 : 0.24)); i < n; i++) {
