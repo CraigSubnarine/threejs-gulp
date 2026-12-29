@@ -20,6 +20,7 @@ const check = (name, ok, detail = '') => {
 // one (minutes of play in seconds). Helpers put fish exactly where a check needs them.
 function installHarness() {
   game.manual = true;
+  window.classicLevels = true; // these checks are for the level-by-level game; the continuous reef has its own (tools/stage-test.js)
   window.__step = n => { for (let i = 0; i < n; i++) { if (['playing', 'over', 'menu'].includes(app.state)) game.update(1 / 60); } game.render(); };
   window.__P = () => game.G.player;
   window.__species = key => game.speciesAt(key); // sized for the current level (its tier there)
@@ -496,6 +497,7 @@ async function run(browser, name, options) {
     game.manual = false;
     await new Promise(r => setTimeout(r, 400));
     game.manual = true;
+  window.classicLevels = true; // these checks are for the level-by-level game; the continuous reef has its own (tools/stage-test.js)
     return game.G.t === t;
   });
   check(`${name}: nothing moves while paused`, frozen);

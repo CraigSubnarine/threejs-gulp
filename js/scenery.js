@@ -5,7 +5,7 @@ import { Node, canvas, css, mix, lighten, darken } from './gfx.js';
 import { bubbleImage } from './art.js';
 
 const SPAN = WORLD.x + 300, WIDE = SPAN / 4200;
-const BASE = -WORLD.y - 50; // the sea floor on the play plane
+let BASE = -WORLD.y - 50; // the sea floor on the play plane (set by each level: the stage's sea is deeper)
 const OUTLINE = 0x0a1c2c;
 const TAU = Math.PI * 2;
 // k: how big and fast a layer looks against the play plane. fade: how much water is between you and it.
@@ -239,6 +239,7 @@ function starRock(g, R) {
 // Returns group (the play-plane things), circles (what you can't swim through), drawBack / drawFront (the water and
 // the layers around the play plane), update(dt) and dispose().
 export function makeZone(zone, spot, scene, rand, clear = []) {
+  BASE = -WORLD.y - 50;
   const R = (a, b) => a + rand() * (b - a), water = spot.water ?? zone.water;
   const CORAL = zone.palette ?? [0xff6f91, 0xff9f43, 0xb36bff, 0xffd166, 0x2fd6a8, 0xff5e5e];
   const pick = list => list[Math.floor(rand() * list.length)];
@@ -338,7 +339,7 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
   const motes = Array.from({ length: 70 }, () => ({ x: rand(), y: rand(), v: R(0.008, 0.03), s: R(0.6, 2.2), k: R(1.05, 1.5) }));
   const bubbles = Array.from({ length: 16 }, () => ({ x: rand(), y: rand(), v: R(0.03, 0.09), s: R(5, 13), k: R(0.6, 1.2) }));
   // Far-off schools, small and faint.
-  const schools = Array.from({ length: Math.round(9 * WIDE) }, () => ({ x: R(-SPAN, SPAN), y: R(-700, 1100), v: R(25, 55) * (rand() < 0.5 ? -1 : 1), k: R(0.3, 0.5), phase: R(0, TAU),
+  const schools = Array.from({ length: Math.round(9 * WIDE * WORLD.y / 1400) }, () => ({ x: R(-SPAN, SPAN), y: R(-0.5, 0.8) * WORLD.y, v: R(25, 55) * (rand() < 0.5 ? -1 : 1), k: R(0.3, 0.5), phase: R(0, TAU),
     fish: Array.from({ length: 6 + Math.floor(rand() * 8) }, () => [R(-170, 170), R(-80, 80), R(0.7, 1.3)]) }));
   // Foreground weeds that slide past quickly, only down at the floor.
   const front = [];
@@ -346,6 +347,32 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
   for (let x = -SPAN * 1.2; x < SPAN * 1.2; x += R(520, 1100)) front.push({ sp: frontSprites[Math.floor(rand() * 2)], x, s: R(0.7, 1.2) });
 
   const circles = obstacles(rockRand, CORAL, clear, group);
+  const stalks = spot.floating ? floatingRocks(rockRand, spot.floating, clear, group, circles) : [];
+  // The rock column each floating rock stands on, set back behind it: faded into the water, wider at its foot.
+  function column(g, v, s) {
+    const X = sx(v, s.x, 1), reach = 420 * v.px;
+    if (X < -reach || X > v.w + reach) return;
+    // A thin, knobbly stack of stones: each one a lumpy block, a shade darker on its underside, down to the sea bed.
+    const top = v.y + v.h / 2 / v.px, bottom = v.y - v.h / 2 / v.px, low = floorY(s.x) - 40, step = s.r * 0.62;
+    const first = Math.max(0, Math.floor((s.y - top) / step) - 1), last = Math.ceil((s.y - Math.max(low, bottom)) / step) + 1;
+    for (let i = last; i >= first; i--) { // from the foot up, so each stone sits on the one below
+      const y = s.y - i * step;
+      if (y < low) continue;
+      const wob = Math.sin(i * 2.4 + s.phase), foot = Math.max(0, 1 - (y - low) / 900);
+      const x = s.x + Math.sin(i * 0.55 + s.phase) * s.r * 0.22 * Math.min(1, i / 3), w = s.r * (0.4 + wob * 0.07 + foot * foot * 0.7), h = step * 0.66;
+      const rock = mix(wob > 0 ? 0x4d6674 : 0x425a68, waterAt(water, y), 0.5);
+      const X0 = sx(v, x - w, 1), X1 = sx(v, x + w, 1), Y0 = sy(v, y + h, 1), Y1 = sy(v, y - h, 1), c = (X1 - X0) * (0.2 + 0.08 * wob);
+      g.beginPath();
+      g.moveTo(X0 + c, Y0); g.lineTo(X1 - c * 0.7, Y0 + (Y1 - Y0) * 0.08); g.lineTo(X1, Y0 + (Y1 - Y0) * 0.55);
+      g.lineTo(X1 - c, Y1); g.lineTo(X0 + c * 0.8, Y1 - (Y1 - Y0) * 0.05); g.lineTo(X0, Y0 + (Y1 - Y0) * 0.45);
+      g.closePath();
+      g.fillStyle = css(rock);
+      g.fill();
+      g.strokeStyle = css(mix(rock, 0x061722, 0.35));
+      g.lineWidth = Math.max(1, 5 * v.px);
+      g.stroke();
+    }
+  }
 
   let t = 0;
   // v: { w, h: the canvas in pixels, x, y: where the camera looks, px: pixels per world unit on the play plane }
@@ -426,6 +453,7 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
         else g.drawImage(p.sp.c, X - w / 2, Y - h, w, h);
       }
     }
+    for (const s of stalks) if (s.y > v.y - v.h / 2 / v.px - 200) column(g, v, s);
     // The play plane's own sand.
     ridge(g, v, 1, BASE, sand, darken(sand, 0.28));
     // Ripples of sunlight on the sand.
@@ -559,6 +587,32 @@ function capSprite(color) {
   });
   caps.set(color, sp);
   return sp;
+}
+
+// Rocks hanging in open water, up and down a deep sea. Each is one to three solid boulders; returns where each
+// cluster's column goes (drawn behind it, down to the sea bed).
+function floatingRocks(rand, count, clear, group, circles) {
+  const R = (a, b) => a + rand() * (b - a), stalks = [], half = WORLD.x - 400, floor = -WORLD.y - 50;
+  const low = floor + 1900, high = WORLD.y - 800;
+  for (let i = 0; i < count; i++) {
+    const x = -half + ((i + 0.5) / count) * 2 * half + R(-90, 90), y = low + ((i * 0.618034) % 1) * (high - low) + R(-90, 90);
+    if (Math.abs(x) < 750 && y > WORLD.y - 1500) continue; // open water where you start
+    const r = R(95, 165);
+    if (circles.some(c => Math.hypot(c.x - x, c.y - y) < c.r + r + 260)) continue;
+    const n = 1 + Math.floor(rand() * 3), parts = [{ x, y, r }];
+    for (let k = 1; k < n; k++) parts.push({ x: x + (k === 1 ? -1 : 1) * r * R(1, 1.25), y: y + R(-35, 25), r: r * R(0.55, 0.75) });
+    for (const p of parts) {
+      group.add(rockAt(p.x, p.y, p.r, i % 2 ? 0x6f8798 : 0x5f7687, i % 4));
+      circles.push({ x: p.x, y: p.y, r: p.r * 0.9 });
+    }
+    if (rand() < 0.6) {
+      const cap = standing(capSprite(0xff6f91 + (i % 3) * 0x1800), x, y + r * 0.62);
+      cap.scale.setScalar(r / 150);
+      group.add(cap);
+    }
+    stalks.push({ x, y: y - r * 0.3, r, phase: R(0, TAU) });
+  }
+  return stalks;
 }
 
 // Rock pillars rising from the floor, and tall arches (never two in a row). Each rock is a collision circle

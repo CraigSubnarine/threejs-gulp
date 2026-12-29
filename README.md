@@ -210,3 +210,9 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 zone is dark (eat glowing plankton to see further); swim up hard to leap for insects while seabirds dive at you; green-and-purple
 fish flip your controls; SUCK (E) pulls small fish in; bonus rounds follow levels 2 and 4; Extra Life bubbles and the Grow Fish.
 **Try the new stuff** on the main menu starts any of them straight away (those runs save no scores).
+
+## The continuous reef (preview)
+On this branch **Play** starts the Sunny Reef as one deep stage (`js/stage.js`, numbers in `STAGE`): twelve sizes, small fish near
+the surface and big ones further down, a warning and keener hunters if you go too deep, floating rocks on stone columns, and the
+Giant Moray at the bottom. Shards, the portal, the Kelp Forest and bonus rounds aren't part of it yet. Check it with
+`node tools/stage-test.js`.

@@ -5,7 +5,7 @@ import { Node, canvas, css } from './gfx.js';
 import { floorY } from './scenery.js';
 
 const TAU = Math.PI * 2;
-export const SURFACE = WORLD.y + 100; // the waterline scenery.js draws
+export let SURFACE = WORLD.y + 100; // the waterline scenery.js draws
 
 export function createExtras(api) {
   const { G, P, scene, view, burst, popup, banner, kick, removeFish, bitten, playerR } = api;
@@ -22,16 +22,17 @@ export function createExtras(api) {
   function level() {
     rand = mulberry32(hashSeed(`${G.seed}/${G.level}/extras`));
     mines = []; currents = []; rocks = []; plankton = []; bugs = []; bird = null; gates = [];
+    SURFACE = WORLD.y + 100;
     sucking = 0;
     Object.assign(P, { air: false, confused: 0, suckCharge: 1 });
     on = {};
     if (!solo() || G.bonus) { on = { leap: solo() && !!G.bonus }; if (G.bonus?.kind === 'race') makeGates(); return; }
-    const t = G.trial, later = i => G.world > 0 || G.index >= i, dark = !!G.spot.dark;
+    const t = G.trial, later = i => !!G.stage || G.world > 0 || G.index >= i, dark = !!G.spot.dark;
     on = {
       currents: t === 'hazards' || later(1),
       mines: t === 'hazards' || later(2),
       rocks: !dark && (t === 'hazards' || later(3)),
-      dark, leap: !dark,
+      dark: dark || !!G.stage, leap: !dark, // the stage: only its bottom is dark
       birds: !dark && (t === 'surface' || later(1)),
       bad: t === 'tricks' || later(1),
       grow: true,
@@ -45,9 +46,9 @@ export function createExtras(api) {
 
   function placeMines(near) {
     const spots = near ? [{ x: 260, y: -270 }, { x: -520, y: 80 }, { x: 900, y: -100 }] : [];
-    const want = X.mine.count + spots.length;
-    for (let i = 0; i < 200 && spots.length < want; i++) {
-      const x = R(-WORLD.x + 700, WORLD.x - 700), y = R(-WORLD.y + 250, WORLD.y - 400);
+    const want = X.mine.count * (G.stage ? 3 : 1) + spots.length;
+    for (let i = 0; i < 400 && spots.length < want; i++) {
+      const x = R(-WORLD.x + 700, WORLD.x - 700), y = R(-WORLD.y + 250, G.stage ? WORLD.y * 0.35 : WORLD.y - 400); // the stage: none in the shallows
       if (Math.abs(x) < 900 || Math.abs(x - G.wreck.x) < 1100 || (G.lair && Math.abs(x - G.lair.x) < 1500)) continue;
       if (spots.every(m => Math.hypot(m.x - x, m.y - y) > 600) && clearOfRocks(x, y, 140)) spots.push({ x, y });
     }
@@ -55,7 +56,7 @@ export function createExtras(api) {
   }
   function placeCurrents(near) {
     if (near) currents.push({ x: 0, y: 420, w: 1700, h: 300, dir: 1 });
-    for (let i = 0; i < X.current.count; i++) {
+    for (let i = 0; i < X.current.count * (G.stage ? 2 : 1); i++) {
       const w = R(1400, 2200), h = R(260, 360), side = i % 2 ? 1 : -1;
       currents.push({ x: side * R(900 + w / 2, WORLD.x - w / 2), y: R(-WORLD.y + 500, WORLD.y - 450), w, h, dir: rand() < 0.5 ? -1 : 1 });
     }
@@ -83,9 +84,9 @@ export function createExtras(api) {
     if (on.mines) updateMines(playing);
     if (on.currents && !boss) updateCurrents(dt);
     if (on.rocks && !boss) updateRocks(dt, playing);
-    if (on.dark) updatePlankton(dt, playing);
+    if (on.dark && (!G.stage || api.depth(P.y) > 0.7)) updatePlankton(dt, playing);
     if (on.leap && !boss) updateBugs(dt, playing);
-    if (on.birds && !boss) updateBird(dt, playing); else bird = null;
+    if (on.birds && !boss && !(G.stage && P.tier < 3)) updateBird(dt, playing); else bird = null; // the stage spares the smallest
     if (on.grow && playing && (growT -= dt) <= 0) spawnGrow();
     if (G.bonus) updateBonus(dt);
   }
@@ -124,7 +125,7 @@ export function createExtras(api) {
   }
 
   function updateRocks(dt, playing) {
-    if (playing && (rockT -= dt) <= 0) {
+    if (playing && (!G.stage || P.y < WORLD.y * 0.2) && (rockT -= dt) <= 0) {
       rockT = R(X.rock.every[0], X.rock.every[1]);
       const x = Math.max(-WORLD.x + 100, Math.min(WORLD.x - 100, P.x + P.vx * 0.9 + R(-160, 160)));
       rocks.push({ x, y: Math.min(SURFACE - 80, view().y1 - 340), r: R(55, 85), vy: 0, warn: X.rock.warn, spin: R(0, TAU), turn: R(-2, 2), hit: false });
@@ -265,7 +266,7 @@ export function createExtras(api) {
     if (G.fish.some(f => f.s.key === 'growfish')) return;
     const side = P.x + 700 > WORLD.x ? -1 : rand() < 0.5 ? -1 : 1, v = view();
     const x = P.x + side * Math.min(650, (v.x1 - v.x0) * 0.32), y = Math.max(-WORLD.y + 200, Math.min(WORLD.y - 200, P.y + R(-200, 200)));
-    const f = api.spawnFish({ ...X.grow.fish, tier: 0, rank: 2 * G.index }, x, y, -side);
+    const f = api.spawnFish({ ...X.grow.fish, tier: 0, rank: G.stage ? Math.max(0, P.tier - 1) : 2 * G.index }, x, y, -side);
     f.shine = true;
     popup('GROW FISH!', x, y + 90, 'gold');
     jingle([988, 1319, 1760], 60);
@@ -339,7 +340,9 @@ export function createExtras(api) {
     const r = X.mine.r, floor = floorY(m.x);
     g.lineCap = 'round';
     g.setLineDash([16, 12]);
-    g.beginPath(); g.moveTo(m.x, m.y - r); g.quadraticCurveTo(m.x + Math.sin(G.t + m.phase) * 30, (m.y + floor) / 2, m.x, floor); line(g, '#2b3a44', 11);
+    g.globalAlpha = G.stage ? 0.45 : 1; // the stage's chains run a long way down: keep them faint
+    g.beginPath(); g.moveTo(m.x, m.y - r); g.quadraticCurveTo(m.x + Math.sin(G.t + m.phase) * 30, (m.y + floor) / 2, m.x, floor); line(g, '#2b3a44', G.stage ? 7 : 11);
+    g.globalAlpha = 1;
     g.setLineDash([]);
     g.save();
     g.translate(m.x, m.y);
@@ -479,6 +482,11 @@ export function createExtras(api) {
   // Over everything, on the dark level: black, except round your glow, and whatever makes its own light.
   function drawDark(g, v) {
     if (!on.dark || !solo()) return;
+    const boss = G.phase === 'apex' || G.phase === 'apexdown'; // you can't fight what you can't see: the Moray's lair stays dim
+    const strength = G.stage ? Math.min(boss ? 0.45 : 1, Math.max(0, (api.depth(v.y) - 0.74) / 0.16)) : 1;
+    if (!strength) return;
+    g.save();
+    g.globalAlpha = strength;
     const sx = x => v.w / 2 + (x - v.x) * v.px, sy = y => v.h / 2 - (y - v.y) * v.px;
     // The dark is one small picture with a clear middle, stretched round you, and flat black outside it (cheap on phones).
     const x = sx(P.x), y = sy(P.y), r = Math.ceil(((P.glow ?? X.dark.base) + P.len * 0.5) * v.px);
@@ -503,6 +511,7 @@ export function createExtras(api) {
     for (const q of G.pickups) light(q.x, q.y, 80, 0x3a90b0);
     if (G.shard) light(G.shard.x, G.shard.y, 90, 0x3fc8ff);
     for (const f of G.fish) if (f.shine) light(f.x, f.y, f.len, 0x907020);
+    g.restore();
     g.restore();
   }
 

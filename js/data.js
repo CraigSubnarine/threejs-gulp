@@ -112,6 +112,17 @@ const EXTRAS = {
   race: { time: 12, add: 2.5, gates: 10, spacing: 620, r: 130, points: 150, perSecond: 120 },
 };
 
+// The Sunny Reef as one continuous stage (js/stage.js). depth: half the sea's height (the surface is at the top).
+// Sizes: your size s eats fish of rank below s; a fish of rank r is len * grow^r long. safe: how far down (0 surface,
+// 1 floor) size 1 may go, and how much further each size may. food: meter from a fish 0 (never), 1, 2, 3+ sizes below.
+const STAGE = {
+  depth: 4200, start: 600, len: 46, grow: 1.17, sizes: 12, topRank: 11,
+  safe: { base: 0.24, per: 0.072 }, margin: 120,
+  need: { base: 14, per: 2 }, food: [0, 3.4, 2.4, 1.3],
+  foodShare: 0.4, deepHunters: 0.4, population: 34, floating: 42,
+  view: { base: 1000, per: 4.6 }, // how much sea the camera shows: base + per * your length
+};
+
 // Each level hides a shard in a wreck, somewhere out in the wide sea (at least wreckFrom × the half-width from where
 // you start). Five shards (one per level of a world) make an orb, which opens a portal after the apex. Missing
 // ones: the portal stays dark and the world replays, faster; the shards you have are kept. At the portal you keep

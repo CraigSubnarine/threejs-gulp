@@ -293,6 +293,7 @@ const glyph = name => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden=
 let treeSel = null;          // the node being looked at, e.g. "spines"
 let treeTab = SKILLS[0].key; // which branch shows on a narrow screen
 function openTree() {
+  $('treeNext').textContent = 'Next level';
   app.state = 'tree';
   treeSel = null;
   drawTree();
@@ -489,7 +490,7 @@ async function postRun(score) {
   $('overRank').textContent = me ? `Leaderboard: #${me.rank} of ${me.of} players` : posted ? '' : "Offline: your score will post next time you're connected.";
 }
 // Called by the game when you get eaten.
-function runOver({ score, level, eatenBy, how, world = 1, shards = 0 }) {
+function runOver({ score, level, eatenBy, how, world = 1, shards = 0, cleared = false }) {
   const before = unlockedClasses();
   noteProgress({ level, score });
   const trial = game.G.trial, isBest = !trial && score > best.score;
@@ -499,7 +500,9 @@ function runOver({ score, level, eatenBy, how, world = 1, shards = 0 }) {
   }
   app.state = 'over';
   how ??= eatenBy ? `Gulped by ${/^[aeiou]/i.test(eatenBy) ? 'an' : 'a'} ${eatenBy}` : 'You ended the run';
-  $('overWho').textContent = `${how} on level ${level}, in world ${world} (${shards}/${LEVELS_PER_ZONE} shards).`;
+  const size = game.G.stage ? game.G.player.tier : 0;
+  $('over').querySelector('h2').textContent = cleared ? 'REEF CLEARED!' : 'GULPED!';
+  $('overWho').textContent = cleared ? 'You grew to full size and beat the Giant Moray.' : size ? `${how} at size ${size} of ${STAGE.sizes}.` : `${how} on level ${level}, in world ${world} (${shards}/${LEVELS_PER_ZONE} shards).`;
   $('overScore').textContent = `Score ${score.toLocaleString()}`;
   $('overBest').textContent = isBest ? 'New best!' : `Best: ${best.score.toLocaleString()}`;
   const fresh = CLASSES.filter(c => unlockedClasses().includes(c.key) && !before.includes(c.key)).map(c => c.name);

@@ -1,0 +1,47 @@
+// Headless checks for the continuous reef (js/stage.js). Run: node tools/stage-test.js
+const { chromium } = require('playwright');
+const { serve } = require('./server');
+const S = require('path').resolve(__dirname, '..', 'playtest-output');
+require('fs').mkdirSync(S, { recursive: true });
+let failed = 0;
+const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}  ${JSON.stringify(detail)}`); if (!ok) failed++; };
+(async () => {
+  const srv = await serve(require('path').resolve(__dirname, '..')), b = await chromium.launch();
+  const page = await (await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.stack));
+  page.on('console', m => { if (m.type() === 'log') console.log('page', m.text()); });
+  await page.goto(srv.url + '/index.html'); await page.waitForFunction(() => !!window.game);
+  await page.evaluate(() => { game.manual = true; window.step = n => { for (let i = 0; i < n; i++) if (['playing','over','menu'].includes(app.state)) game.update(1/60); game.render(); }; });
+  const shot = n => page.screenshot({ path: `${S}/s-${n}.png` });
+  const ev = f => page.evaluate(f);
+  const get = f => ev(f);
+  await page.tap('#main [data-action=play]');
+  await ev(() => { game.G.player.safe = 1e6; step(150); }); await shot('start');
+  { const r = await get(() => { const P = game.G.player; const low = game.G.fish.map(f => f.tier); return { stage: game.G.stage, y: Math.round(P.y), depth: +game.stage.depthAt(P.y).toFixed(2), world: WORLD.y, tiers: low.sort((a, b) => a - b).join(''), deep: game.stage.deep }; }); check('starts shallow among small fish', r.stage && r.depth < 0.1 && !r.deep, r); }
+  const go = async d => { await ev(`(() => { const P = game.G.player; P.safe = 1e6; const y = game.stage.yAt(${d}); for (let i = 0; i < 90; i++) { Object.assign(P, { x: 1500, y, vx: 0, vy: 0 }); game.cam.x = 1500; game.cam.y = y; game.update(1/60); } game.render(); })()`); };
+  await go(0.3); await shot('edge');
+  await go(0.5); await shot('deep');
+  { const r = await get(() => ({ deep: game.stage.deep, hunters: game.G.fish.filter(f => f.s.behavior === 'hunter' && f.tier > 1).length, chasing: game.G.fish.filter(f => f.chase > 0).length, warn: !document.getElementById('danger').hidden })); check('too deep: warning and chasing hunters', r.deep && r.chasing > 0 && r.warn, r); }
+  { const r = await get(() => { const P = game.G.player; P.safe = 0; let i = 0; for (; i < 1200 && P.alive; i++) game.update(1/60); game.render(); return { alive: P.alive, secs: +(i / 60).toFixed(1) }; }); check('a small fish that stays deep gets eaten', !r.alive, r); }
+  await ev(() => step(150)); { const r = await get(() => [app.state, document.getElementById('overWho').textContent]); check('the run ends with your size', r[0] === 'over' && r[1].includes('size 1 of 12'), r); }
+  await page.tap('#over [data-action=play]');
+  // grow by eating through feed()
+  { const r = await get(() => { const P = game.G.player; P.safe = 1e6; const out = []; for (let i = 0; i < 200 && P.tier < 3; i++) { game.feed(3); } out.push(P.tier, game.G.points); for (let i = 0; i < 200 && app.state === 'playing'; i++) game.update(1/60); out.push(app.state, document.getElementById('treeTitle').textContent); return out; }); check('growing gives a skill point and opens the tree', r[0] === 3 && r[1] === 1 && r[2] === 'tree', r); }
+  await shot('tree');
+  await page.tap('#treeNext');
+  { const r = await get(() => { step(10); return [app.state, game.G.phase, game.G.level, game.G.player.tier]; }); check('keep swimming returns to the same sea', r[0] === 'playing' && r[1] === 'swim' && r[3] === 3, r); }
+  await ev(() => { const P = game.G.player; while (P.tier < 6) { game.feed(5); } game.G.treeT = 0; step(200); });
+  await go(0.45); await shot('mid');
+  await ev(() => { const P = game.G.player; while (P.tier < 10) { game.feed(5); } game.G.treeT = 0; step(200); });
+  await go(0.93); await shot('bottom');
+  { const r = await get(() => { const P = game.G.player; P.safe = 1e6; while (P.tier < 12) game.feed(10); const A = game.G.apex; return { phase: game.G.phase, tier: P.tier, mode: A?.mode }; }); check('full size wakes the Moray', r.phase === 'apex' && r.tier === 12, r); }
+  await ev(() => { const P = game.G.player, L = game.G.lair; for (let i = 0; i < 300; i++) { P.safe = 1e6; Object.assign(P, { x: L.x + 500, y: L.y + 500, vx: 0, vy: 0 }); game.cam.x = L.x + 200; game.cam.y = L.y + 300; game.update(1/60); if (i > 100 && game.G.apex.mode === 'exposed') break; } game.render(); });
+  await shot('moray');
+  { const r = await get(() => { const A = game.G.apex; const P = game.G.player; for (let k = 0; k < 40 && game.G.apex && game.G.apex.mode !== 'dying'; k++) { P.safe = 1e6; A.mode = 'exposed'; A.t = 1; A.inv = 0; A.x = P.x; A.y = P.y; A.hx = 1; A.hy = 0; P.x = A.x - A.len * 0.4; game.update(1/60); for (let i = 0; i < 20; i++) game.update(1/60); } for (let i = 0; i < 400 && app.state === 'playing'; i++) game.update(1/60); return [app.state, document.querySelector('#over h2').textContent, document.getElementById('overWho').textContent]; }); check('beating it clears the reef', r[1] === 'REEF CLEARED!', r); }
+  // menu, trials and the sea's size go back to normal
+  { const r = await get(() => { toMenu(); const a = [WORLD.y, game.G.stage]; game.startRun(1, 'shark', 'hazards'); return [...a, WORLD.y, game.G.stage, document.getElementById('depth').hidden]; }); check('menu and try-outs use the usual sea', r[0] === 1400 && !r[1] && r[2] === 1400 && !r[3], r); }
+  check('no page errors', !errors.length, errors);
+  process.exitCode = failed ? 1 : 0;
+  await b.close(); srv.close();
+})();
