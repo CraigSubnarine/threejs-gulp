@@ -494,12 +494,13 @@ export function createExtras(api) {
     g.globalAlpha = strength;
     const sx = x => v.w / 2 + (x - v.x) * v.px, sy = y => v.h / 2 - (y - v.y) * v.px;
     // The dark is one small picture with a clear middle, stretched round you, and flat black outside it (cheap on phones).
-    const x = sx(P.x), y = sy(P.y), r = Math.ceil(((P.glow ?? X.dark.base) + P.len * 0.5) * v.px);
+    const r = Math.ceil(((P.glow ?? X.dark.base) + P.len * 0.5) * v.px), x = Math.round(sx(P.x)), y = Math.round(sy(P.y));
     g.fillStyle = 'rgb(1,4,10)';
-    if (y - r > 0) g.fillRect(0, 0, v.w, y - r + 1);
-    if (y + r < v.h) g.fillRect(0, y + r - 1, v.w, v.h - y - r + 1);
-    if (x - r > 0) g.fillRect(0, y - r, x - r + 1, r * 2);
-    if (x + r < v.w) g.fillRect(x + r - 1, y - r, v.w - x - r + 1, r * 2);
+    // Whole pixels, edge to edge: any overlap is painted twice and shows as a line while the dark is see-through.
+    g.fillRect(0, 0, v.w, Math.max(0, y - r));
+    g.fillRect(0, y + r, v.w, Math.max(0, v.h - y - r));
+    g.fillRect(0, y - r, Math.max(0, x - r), r * 2);
+    g.fillRect(x + r, y - r, Math.max(0, v.w - x - r), r * 2);
     g.drawImage(picture('dark', 0, [[0.3, 'rgba(1,4,10,0)'], [0.65, 'rgba(1,4,10,0.55)'], [1, 'rgba(1,4,10,1)']]), x - r, y - r, r * 2, r * 2);
     const light = (wx, wy, rad, color) => {
       const X_ = sx(wx), Y = sy(wy), s = rad * v.px;
