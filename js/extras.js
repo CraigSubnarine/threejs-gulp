@@ -389,47 +389,77 @@ export function createExtras(api) {
     }
   }, 50));
 
-  scene.add(new Node(g => { // insects: little bodies with buzzing wings
+  scene.add(new Node(g => { // insects: dragonflies, two pairs of glassy veined wings and a long ringed tail
     for (const b of bugs) {
       g.save();
       g.translate(b.x, b.y);
       g.scale(Math.sign(b.v) || 1, 1);
-      const flap = Math.abs(Math.sin(G.t * 28 + b.phase));
-      for (const s of [-1, 1]) { blob(g, s * 7 - 4, 12 + flap * 6, 9, 20 * (0.5 + flap * 0.5), 'rgba(235,250,255,0.85)', s * 0.6); line(g, '#31566a', 2.5); }
-      blob(g, -12, 0, 17, 9, '#2f9f6a'); line(g, '#0a1c2c', 4);
-      blob(g, 7, 2, 11, 11, '#20303a'); line(g, '#0a1c2c', 3);
-      blob(g, 12, 6, 4, 4, '#ff5a4a');
+      g.rotate(Math.sin(G.t * 3 + b.phase + 1.6) * 0.12);
+      const flap = Math.sin(G.t * 34 + b.phase);
+      const wing = (x, lean, len, alpha) => {
+        g.save(); g.translate(x, 6); g.rotate(lean); g.scale(1, 0.35 + 0.65 * Math.abs(flap));
+        g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-13, len * 0.6, -3, len); g.quadraticCurveTo(10, len * 0.85, 4, 0); g.closePath();
+        g.fillStyle = `rgba(225,245,255,${alpha})`; g.fill(); line(g, 'rgba(70,100,120,0.8)', 1.6);
+        g.beginPath(); g.moveTo(1, 3); g.quadraticCurveTo(-4, len * 0.55, -2, len * 0.92); line(g, 'rgba(70,100,120,0.6)', 1);
+        g.restore();
+      };
+      wing(10, 0.15, 38, 0.4); wing(-2, 0.62, 34, 0.35); // the far pair
+      for (let i = 0; i < 7; i++) { blob(g, -10 - i * 7, -i * 0.7 - Math.sin(i * 0.5) * 2, 5.5, 4.6 - i * 0.35, i % 2 ? '#1f5f74' : '#2f9fb0'); line(g, '#0d2630', 1.5); }
+      blob(g, 1, 1, 12, 8, '#3a6a44'); line(g, '#0d2630', 2);
+      for (const x of [-4, 2, 8]) { g.beginPath(); g.moveTo(x, -5); g.quadraticCurveTo(x + 6, -14, x + 2, -20); line(g, '#14252c', 1.8); }
+      blob(g, 15, 3, 7.5, 7, '#2c4a38'); line(g, '#0d2630', 2);
+      blob(g, 18, 6, 5, 5, '#c8552e'); blob(g, 19.5, 8, 1.6, 1.6, '#fff');
+      wing(8, -0.2, 41, 0.6); wing(-4, 0.35, 37, 0.55); // the near pair
       g.restore();
     }
   }, 52));
 
-  scene.add(new Node(g => { // the seabird
+  scene.add(new Node(g => { // the seabird: a gull, long crooked wings tipped black
     const b = bird;
     if (!b) return;
     if (b.mode === 'warn' && G.t * 8 % 1 < 0.7) {
-      blob(g, b.x, b.y + 110, 34, 34, '#ff3b3b'); line(g, '#ffffff', 6);
-      g.fillStyle = '#fff'; g.fillRect(b.x - 5, b.y + 104, 10, 28); g.fillRect(b.x - 5, b.y + 88, 10, 10);
+      blob(g, b.x, b.y + 130, 34, 34, '#ff3b3b'); line(g, '#ffffff', 6);
+      g.fillStyle = '#fff'; g.fillRect(b.x - 5, b.y + 124, 10, 28); g.fillRect(b.x - 5, b.y + 108, 10, 10);
     }
     g.save();
     g.translate(b.x, b.y);
-    const dir = Math.sign(b.vx) || 1;
-    g.scale(dir, 1);
-    if (b.mode === 'dive') g.rotate(Math.atan2(b.vy, Math.abs(b.vx)));
-    const flap = b.mode === 'dive' ? -0.9 : Math.sin(G.t * 9);
-    const wing = (back, fill) => {
-      g.save(); g.translate(back ? 6 : -4, 6); g.rotate(back ? 0.2 : 0);
-      g.beginPath(); g.moveTo(18, 0); g.quadraticCurveTo(-6, 50 * flap + 34, -74, 66 * flap + 14); g.quadraticCurveTo(-38, 14 * flap, -26, -6); g.closePath();
-      g.fillStyle = fill; g.fill(); line(g, '#0a1c2c', 6);
+    g.scale(Math.sign(b.vx) || 1, 1);
+    const dive = b.mode === 'dive';
+    if (dive) g.rotate(Math.atan2(b.vy, Math.abs(b.vx)));
+    const flap = Math.sin(G.t * 8);
+    // A wing from its shoulder: elbow and tip move with the beat; folded back to stoop.
+    const wing = (far) => {
+      const ex = dive ? -14 : -4, ey = dive ? 36 : 52 * flap + 10, tx = dive ? -112 : -62, ty = dive ? 40 : 100 * flap + 4;
+      g.save(); g.translate(far ? 14 : -2, far ? 9 : 6);
+      const path = () => {
+        g.beginPath(); g.moveTo(24, 2);
+        g.quadraticCurveTo(ex + 34, ey * 0.8, ex + 6, ey);
+        g.quadraticCurveTo(tx + 26, ty + 6, tx, ty);
+        g.quadraticCurveTo(tx + 24, ty - 16, ex - 16, ey - 19);
+        g.quadraticCurveTo(ex - 36, ey * 0.45 - 16, -34, -4);
+        g.closePath();
+      };
+      path(); g.fillStyle = far ? '#8d9aa6' : '#aab6c0'; g.fill();
+      g.save(); path(); g.clip();
+      blob(g, tx, ty, 34, 34, '#22272e'); blob(g, tx + 6, ty - 2, 5, 4, '#fff'); // black tip with a white spot
+      for (let i = 1; i <= 5; i++) { g.beginPath(); g.moveTo(-34 + (ex + 22) * i / 5, (ey - 18) * i / 5); g.lineTo(-10 + (ex + 14) * i / 5, ey * i / 5); line(g, 'rgba(40,55,70,0.35)', 2); }
+      g.restore();
+      path(); line(g, '#2c3844', 3);
       g.restore();
     };
-    wing(true, '#8fa3b0');
-    g.beginPath(); g.moveTo(-44, 4); g.lineTo(-88, 20); g.lineTo(-84, -14); g.closePath(); g.fillStyle = '#dfe8ee'; g.fill(); line(g, '#0a1c2c', 6);
-    blob(g, 0, 0, 56, 27, '#f6f9fb'); line(g, '#0a1c2c', 6);
-    blob(g, 46, 16, 24, 22, '#f6f9fb'); line(g, '#0a1c2c', 6);
-    g.beginPath(); g.moveTo(64, 22); g.lineTo(108, 8); g.lineTo(96, 0); g.lineTo(64, 8); g.closePath(); g.fillStyle = '#ffb324'; g.fill(); line(g, '#0a1c2c', 5);
-    blob(g, 53, 23, 5.5, 5.5, '#0a1c2c');
-    g.beginPath(); g.moveTo(42, 34); g.lineTo(66, 28); line(g, '#0a1c2c', 5); // a cross brow
-    wing(false, '#b9c8d2');
+    wing(true);
+    g.beginPath(); g.moveTo(-40, 8); g.quadraticCurveTo(-70, 12, -94, 8); g.lineTo(-90, -12); g.quadraticCurveTo(-64, -12, -40, -10); g.closePath(); g.fillStyle = '#f4f6f8'; g.fill(); line(g, '#2c3844', 3); // fan of a tail
+    for (const x of [-20, -8]) { g.beginPath(); g.moveTo(x, -18); g.lineTo(x - 26, -30); line(g, '#e79a7a', 5); } // tucked legs
+    const body = () => { g.beginPath(); g.moveTo(-50, 6); g.bezierCurveTo(-20, 28, 18, 24, 40, 30); g.bezierCurveTo(56, 40, 76, 34, 76, 20); g.bezierCurveTo(74, 8, 56, 8, 46, -2); g.bezierCurveTo(24, -30, -24, -24, -50, -8); g.closePath(); };
+    const feathers = g.createLinearGradient(0, -24, 0, 34);
+    feathers.addColorStop(0, '#c9d3dc'); feathers.addColorStop(0.45, '#ffffff'); feathers.addColorStop(1, '#eef2f5');
+    body(); g.fillStyle = feathers; g.fill(); line(g, '#2c3844', 3);
+    g.beginPath(); g.moveTo(73, 27); g.quadraticCurveTo(96, 26, 104, 18); g.quadraticCurveTo(108, 13, 103, 9); g.quadraticCurveTo(101, 15, 92, 15); g.lineTo(75, 15); g.closePath(); g.fillStyle = '#f2b51d'; g.fill(); line(g, '#5a3c08', 2.5); // hooked bill
+    g.beginPath(); g.moveTo(75, 20); g.lineTo(100, 17); line(g, '#8a5a08', 2);
+    blob(g, 90, 16.5, 3, 2.4, '#d8362a');
+    blob(g, 64, 25, 5.5, 5.5, '#f2c94c'); blob(g, 65, 25, 3, 3, '#11151c'); blob(g, 66, 26.5, 1.1, 1.1, '#fff');
+    g.beginPath(); g.moveTo(55, 31); g.quadraticCurveTo(64, 33, 73, 29); line(g, '#5a6a78', 2);
+    wing(false);
     g.restore();
   }, 58));
 

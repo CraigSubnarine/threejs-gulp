@@ -194,6 +194,62 @@ function urchin(g, R, color) {
   blob(g, 0, 20, 26, 24); g.fillStyle = shaded(g, color, 44); g.fill();
 }
 
+// ---------- Above the water ----------
+// A heaped cloud: soft puffs on a flat base, sunlit on top and blue-grey underneath.
+function cloud(g, R) {
+  const puff = (x, y, r, color, a) => {
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, css(color, a));
+    grad.addColorStop(0.62, css(color, a * 0.85));
+    grad.addColorStop(1, css(color, 0));
+    g.fillStyle = grad;
+    blob(g, x, y, r, r);
+    g.fill();
+  };
+  const puffs = [];
+  for (let i = 0; i < 26; i++) {
+    const x = R(-230, 230), top = 40 + 150 * Math.cos(x / 270 * Math.PI / 2) ** 2, y = R(55, top);
+    puffs.push([x, y, R(34, 76) * (1 - Math.abs(x) / 620)]);
+  }
+  for (const [x, y, r] of puffs) puff(x, y - 8, r * 1.08, 0xb4c8e0, 0.9);
+  for (const [x, y, r] of puffs) puff(x - 4, y + r * 0.16, r * 0.9, 0xf2f7ff, 0.95);
+  for (const [x, y, r] of puffs) if (y > 90) puff(x + 8, y + r * 0.34, r * 0.55, 0xfffcf2, 0.95);
+  g.globalCompositeOperation = 'destination-out'; // shave the underside flat
+  const base = g.createLinearGradient(0, 62, 0, 30);
+  base.addColorStop(0, 'rgba(0,0,0,0)');
+  base.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = base;
+  g.fillRect(-320, -10, 640, 72);
+  g.globalCompositeOperation = 'source-over';
+}
+// Land on the horizon, hazy with distance: a palm island off the reef, a pine-topped coast off the kelp.
+function headland(g, R, pines) {
+  const hill = (color, height, spread, shift) => {
+    const top = [];
+    for (let x = -spread; x <= spread; x += 40) top.push([x + shift, Math.max(0, height * Math.sin((x + spread) / (2 * spread) * Math.PI) ** 0.8 + R(-9, 9))]);
+    g.beginPath(); g.moveTo(shift - spread, 0); for (const p of top) g.lineTo(...p); g.lineTo(shift + spread, 0); g.closePath();
+    g.fillStyle = css(color); g.fill();
+    return top;
+  };
+  hill(0x9cbfd4, pines ? 170 : 90, 500, -20);
+  const near = hill(pines ? 0x5f8a86 : 0x6fa08a, pines ? 105 : 58, 330, R(-90, 90));
+  for (let i = 2; i < near.length - 2; i++) {
+    const [x, y] = near[i];
+    if (pines) for (const dx of [-14, 8]) {
+      const h = R(26, 52);
+      g.beginPath(); g.moveTo(x + dx - 11, y - 8); g.lineTo(x + dx, y + h); g.lineTo(x + dx + 11, y - 8); g.closePath(); g.fillStyle = css(0x3e6a66); g.fill();
+    } else if (i % 3 === 0) {
+      const h = R(55, 95), tx = x + R(-18, 18);
+      g.beginPath(); g.moveTo(x, y - 6); g.quadraticCurveTo(x, y + h * 0.6, tx, y + h); stroke(g, 0x5a7068, 7);
+      for (const [dx, dy] of [[-42, -8], [-30, 16], [0, 24], [32, 15], [44, -10]]) {
+        g.beginPath(); g.moveTo(tx, y + h); g.quadraticCurveTo(tx + dx * 0.6, y + h + dy + 14, tx + dx, y + h + dy - 8); g.quadraticCurveTo(tx + dx * 0.5, y + h + dy, tx, y + h - 4); g.closePath(); g.fillStyle = css(0x4c8570); g.fill();
+      }
+    }
+  }
+  if (!pines) { g.beginPath(); g.ellipse(0, 4, 340, 14, 0, 0, TAU); g.fillStyle = css(0xe8ddb8); g.fill(); } // a strip of beach
+  else { g.beginPath(); g.ellipse(0, 2, 350, 11, 0, 0, TAU); g.fillStyle = css(0xdfeef4, 0.8); g.fill(); } // surf on the rocks
+}
+
 // ---------- Landmarks: one big thing per level, in the middle layers ----------
 function sunkenShip(g, R) {
   g.save(); g.translate(0, 40); g.rotate(0.09);
@@ -433,6 +489,80 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
   }
   const sand = spot.floor ?? zone.floor;
 
+  // ---- Above the water: a sun, soft heaped clouds, land on the horizon ----
+  const cumulus = [0, 1, 2].map(() => paint(640, 300, 0.7, g => cloud(g, R)));
+  const coast = [0, 1].map(() => paint(1100, 260, 0.6, g => headland(g, R, zone.key === 'kelp')));
+  function drawSky(g, v, surf, wave) {
+    const H = 760 * v.px, air = g.createLinearGradient(0, surf - H, 0, surf);
+    air.addColorStop(0, '#2f7fd0');
+    air.addColorStop(0.55, '#7bbdee');
+    air.addColorStop(0.86, '#c4e6f7');
+    air.addColorStop(1, '#f4eee0'); // warm haze on the horizon
+    g.fillStyle = air;
+    g.beginPath();
+    g.moveTo(-20, -2);
+    for (const [X, Y] of wave) g.lineTo(X, Y);
+    g.lineTo(v.w + 20, -2);
+    g.closePath();
+    g.fill();
+    g.save();
+    g.clip();
+    const sunX = v.w * 0.74 - v.x * v.px * 0.02, sunY = surf - 390 * v.px;
+    const glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 380 * v.px);
+    glow.addColorStop(0, 'rgba(255,253,235,1)');
+    glow.addColorStop(0.11, 'rgba(255,248,205,0.95)');
+    glow.addColorStop(0.16, 'rgba(255,240,190,0.45)');
+    glow.addColorStop(1, 'rgba(255,240,190,0)');
+    g.fillStyle = glow;
+    g.fillRect(sunX - 380 * v.px, sunY - 380 * v.px, 760 * v.px, 760 * v.px);
+    // Repeating things, k: how much they move with you (small = far away).
+    const row = (k, gap, draw) => {
+      const mid = v.x * k, half = v.w / 2 / v.px + 700;
+      for (let i = Math.floor((mid - half) / gap); i <= Math.ceil((mid + half) / gap); i++) draw(i, v.w / 2 + (i * gap - mid) * v.px, n => Math.abs(Math.sin(i * n) * 43758.5453) % 1);
+    };
+    const stamp = (sp, X, Y, s, alpha) => {
+      g.globalAlpha = alpha;
+      g.drawImage(sp.c, X - sp.w * s * v.px / 2, Y - sp.h * s * v.px, sp.w * s * v.px, sp.h * s * v.px);
+      g.globalAlpha = 1;
+    };
+    // high wisps
+    g.strokeStyle = 'rgba(255,255,255,0.2)';
+    g.lineCap = 'round';
+    row(0.05, 520, (i, X, r) => {
+      const Y = surf - (480 + r(12.9) * 230) * v.px;
+      for (let j = 0; j < 4; j++) {
+        g.lineWidth = (7 - j) * v.px;
+        g.beginPath(); g.moveTo(X + j * 34 * v.px, Y + j * 17 * v.px); g.quadraticCurveTo(X + (150 + j * 20) * v.px, Y + (j * 17 - 24) * v.px, X + (290 - j * 12) * v.px, Y + (j * 14 - 8) * v.px); g.stroke();
+      }
+    });
+    // far clouds low down, small and faint; nearer ones higher and bigger
+    row(0.07, 430, (i, X, r) => stamp(cumulus[((i % 3) + 3) % 3], X + r(3.1) * 200 * v.px, surf - (70 + r(7.7) * 70) * v.px, 0.34 + r(5.3) * 0.2, 0.75));
+    row(0.2, 780, (i, X, r) => stamp(cumulus[((i + 1) % 3 + 3) % 3], X + r(9.2) * 300 * v.px, surf - (200 + r(4.7) * 230) * v.px, 0.6 + r(2.9) * 0.45, 0.97));
+    row(0.12, 2100, (i, X, r) => stamp(coast[((i % 2) + 2) % 2], X + r(6.1) * 600 * v.px, surf + 34 * v.px, 0.75 + r(8.3) * 0.35, 1));
+    g.restore();
+  }
+  // The waterline itself: a lit green lip under it, glints of sun and scraps of foam riding the swell.
+  function drawSurface(g, v, surf, wave) {
+    const lip = g.createLinearGradient(0, surf - 30 * v.px, 0, surf + 90 * v.px);
+    lip.addColorStop(0, 'rgba(170,250,235,0.75)');
+    lip.addColorStop(1, 'rgba(170,250,235,0)');
+    g.fillStyle = lip;
+    g.beginPath();
+    wave.forEach(([X, Y], i) => g[i ? 'lineTo' : 'moveTo'](X, Y));
+    for (let i = wave.length - 1; i >= 0; i--) g.lineTo(wave[i][0], wave[i][1] + 90 * v.px);
+    g.closePath();
+    g.fill();
+    g.beginPath();
+    wave.forEach(([X, Y], i) => g[i ? 'lineTo' : 'moveTo'](X, Y));
+    stroke(g, 0xf4fdff, Math.max(1, 5 * v.px));
+    for (let i = 0; i < wave.length; i++) {
+      const [X, Y] = wave[i], n = Math.round((v.x + (X - v.w / 2) / v.px) / 40);
+      const r = Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1;
+      if (r < 0.3) { g.fillStyle = `rgba(255,255,255,${0.45 + 0.4 * Math.sin(t * 3 + n)})`; g.beginPath(); g.ellipse(X, Y + (12 + r * 90) * v.px, (10 + r * 40) * v.px, 2.4 * v.px, 0, 0, TAU); g.fill(); }
+      else if (r > 0.86) { g.fillStyle = 'rgba(255,255,255,0.9)'; for (let j = 0; j < 3; j++) { g.beginPath(); g.ellipse(X + (j * 13 - 13) * v.px, Y - (j === 1 ? 5 : 2) * v.px, (11 - j * 2) * v.px, 5 * v.px, 0, 0, TAU); g.fill(); } }
+    }
+  }
+
   function drawBack(g, v) {
     // The water: lighter towards the surface.
     const top = v.y + v.h / 2 / v.px, bottom = v.y - v.h / 2 / v.px;
@@ -502,37 +632,16 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
         g.beginPath(); g.moveTo(X, yy); g.quadraticCurveTo(X + len / 2, yy - 16 * v.px, X + len, yy); g.stroke();
       }
     }
-    // The surface, seen from below.
+    // The surface, and the sky above it.
     const surf = sy(v, WORLD.y + 100, 1);
-    if (surf > 0) { // above it, the sky: paler at the horizon, with a few slow clouds
+    if (surf > -100 * v.px) {
       const wave = [];
-      for (let X = -20; X <= v.w + 20; X += 18) {
+      for (let X = -20; X <= v.w + 20; X += 14) {
         const wx = v.x + (X - v.w / 2) / v.px;
-        wave.push([X, surf + (Math.sin(wx / 190 + t * 1.6) * 16 + Math.sin(wx / 87 - t * 2.3) * 9) * v.px]);
+        wave.push([X, surf + (Math.sin(wx / 190 + t * 1.6) * 15 + Math.sin(wx / 87 - t * 2.3) * 8 + Math.sin(wx / 37 + t * 3.1) * 3) * v.px]);
       }
-      const air = g.createLinearGradient(0, surf - 750 * v.px, 0, surf);
-      air.addColorStop(0, '#4fa8ea');
-      air.addColorStop(1, '#d8f4ff');
-      g.fillStyle = air;
-      g.beginPath();
-      g.moveTo(-20, -2);
-      for (const [X, Y] of wave) g.lineTo(X, Y);
-      g.lineTo(v.w + 20, -2);
-      g.closePath();
-      g.fill();
-      g.save();
-      g.clip();
-      g.fillStyle = 'rgba(255,255,255,0.85)';
-      for (let i = Math.floor((v.x * 0.25 - v.w / v.px) / 700); i <= Math.floor((v.x * 0.25 + v.w / v.px) / 700); i++) {
-        const X = sx(v, i * 700 + Math.sin(i * 12.9) * 180 + (v.x * 0.75), 1), Y = surf - (300 + Math.abs(Math.sin(i * 4.7)) * 260) * v.px;
-        for (const [dx, dy, rx] of [[0, 0, 110], [-80, -18, 70], [85, -14, 80], [20, 34, 70]]) {
-          g.beginPath(); g.ellipse(X + dx * v.px, Y - dy * v.px, rx * v.px, rx * 0.5 * v.px, 0, 0, TAU); g.fill();
-        }
-      }
-      g.restore();
-      g.beginPath();
-      wave.forEach(([X, Y], i) => g[i ? 'lineTo' : 'moveTo'](X, Y));
-      stroke(g, 0xffffff, Math.max(1, 9 * v.px));
+      drawSky(g, v, surf, wave);
+      drawSurface(g, v, surf, wave);
     }
   }
 

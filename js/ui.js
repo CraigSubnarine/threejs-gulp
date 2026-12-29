@@ -532,8 +532,6 @@ $('ui').addEventListener('click', e => {
     if (btn.closest('#main') && unlockedClasses().length > 1) { buildClassPicker(); showScreen('pick'); } else startRun(btn.closest('#over') ? game.G.trial : null);
   }
   else if (action === 'go') startRun();
-  else if (action === 'trials') showScreen('trials');
-  else if (btn.dataset.trial) startRun(btn.dataset.trial);
   else if (action === 'resume') resumeGame();
   else if (action === 'menu') toMenu();
   else if (action === 'quit') quitRun(btn);

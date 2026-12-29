@@ -193,7 +193,7 @@ No build step and no game engine: every fish and coral is drawn in code, and the
 `js/extras.js`, numbers in `EXTRAS` (data.js). Sea mines, currents and falling rocks arrive over a zone's levels; level 4 of each
 zone is dark (eat glowing plankton to see further); swim up hard to leap for insects while seabirds dive at you; green-and-purple
 fish flip your controls; SUCK (E) pulls small fish in; bonus rounds follow levels 2 and 4; Extra Life bubbles and the Grow Fish.
-**Try the new stuff** on the main menu starts any of them straight away (those runs save no scores).
+The test scripts can start any of them straight away (`game.startRun(seed, cls, trial)`; those runs save no scores).
 
 ## The continuous seas
 The Sunny Reef and the Kelp Forest are each one deep stage rather than the five levels described above (`js/stage.js`,

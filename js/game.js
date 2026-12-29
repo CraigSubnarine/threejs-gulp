@@ -997,8 +997,10 @@ function updateLair(A, dt) {
   A.obj.mats.body.emissive.setRGB(A.flash, 0, 0);
   A.obj.mats.stripe?.emissive.setRGB(A.flash, 0, 0);
   if (A.obj.segs) { // it ripples like a snake, faster when it strikes; the jaw gapes while it's out
-    const fast = A.mode === 'lunge' ? 14 : 6, n = A.obj.segs.length;
-    A.obj.segs.forEach((g, i) => { g.position.y = Math.sin(G.t * fast - i * 0.55) * 0.022 * (0.2 + i / n); g.position.z = Math.cos(G.t * fast * 0.7 - i * 0.5) * 0.02 * (i / n); });
+    // A wave runs from head to tail, biggest mid-body: the head stays nearly steady and the tail stays in its hole.
+    A.slither = (A.slither ?? 0) + dt * (A.mode === 'lunge' ? 15 : A.mode === 'retract' ? 12 : 6.5);
+    const n = A.obj.segs.length;
+    A.obj.segs.forEach((g, i) => { const u = i / (n - 1); g.position.y = Math.sin(A.slither - u * 8.6) * (0.01 + 0.075 * Math.sin(Math.PI * u * 0.94)); });
     A.obj.jaw.rotation.z += ((seen && A.mode !== 'retract' ? -0.45 : 0) - A.obj.jaw.rotation.z) * Math.min(1, dt * 10);
   }
   A.warn.visible = A.mode === 'tell';
