@@ -5,7 +5,7 @@
 const ARCADE_URL = 'https://xatgyulmwulwyizghcuc.supabase.co';
 const ARCADE_KEY = 'sb_publishable_xp9EL9y0Zais0aUlKvirpw_frE_AJCf'; // public by design: Row Level Security guards the data
 const NAME_RULE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{1,18}[A-Za-z0-9]$/; // the database checks this too, plus a bad-word list
-// The flag icon every game puts on its menu for suggestions (account.openSuggest()).
+// The flag icon for suggestions (account.openSuggest()).
 const ARCADE_FLAG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V3.5"/><path d="M5 4h12l-2.5 4L17 12H5" fill="currentColor" fill-opacity=".3"/></svg>';
 const SUGGEST_FORM = `<dialog id="arcade-suggest" aria-labelledby="arcade-suggest-h"><form method="dialog">
   <h2 id="arcade-suggest-h">${ARCADE_FLAG} Send a suggestion</h2><p class="as-about"></p>
@@ -29,6 +29,19 @@ const SUGGEST_FORM = `<dialog id="arcade-suggest" aria-labelledby="arcade-sugges
   #arcade-suggest button { flex: 1; min-height: 48px; border: 0; border-radius: 12px; font: inherit; font-weight: 800; cursor: pointer; }
   #arcade-suggest .as-send { background: #ffd23a; color: #2a1600; } #arcade-suggest .as-close { background: #2e2656; color: #fff; }
   #arcade-suggest button:disabled { opacity: .5; }
+</style>`;
+
+// The flag button, fixed over every screen of every game (menus, play and pause), so feedback is always one tap away.
+// It sits in the top right corner; a game moves it clear of its own buttons with --flag-top, --flag-right, --flag-left
+// and --flag-bottom on <body>. On a phone held upright, menus (#ui) leave a strip at the top for it.
+const FLAG_BUTTON = `<button type="button" class="arcade-flag" aria-label="Send a suggestion or report a problem">${ARCADE_FLAG}</button>
+<style>
+  .arcade-flag { all: unset; box-sizing: border-box; position: fixed; z-index: 90; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    top: calc(max(10px, env(safe-area-inset-top)) + var(--flag-top, 0px)); right: calc(max(10px, env(safe-area-inset-right)) + var(--flag-right, 0px)); bottom: var(--flag-bottom, auto); left: var(--flag-left, auto);
+    color: #ffd23a; background: rgb(30 24 56 / .72); border: 2px solid rgb(255 255 255 / .35); }
+  .arcade-flag:hover { background: #1e1838; } .arcade-flag:active { transform: scale(.94); } .arcade-flag:focus-visible { outline: 3px solid #fff; }
+  @media (max-width: 600px) and (orientation: portrait) { body #ui { padding-top: calc(max(10px, env(safe-area-inset-top)) + 52px); } }
+  @media print { .arcade-flag { display: none; } }
 </style>`;
 
 // Field by field: the larger number, either true flag. Keeps unlocks and records from any device.
@@ -113,8 +126,10 @@ function createArcade(game, onChange = () => {}) {
       local.set('arcade-suggestions', [...local.get('arcade-suggestions', []), { game, kind, message: text.slice(0, 1000) }]);
       return (await sendSuggestions()) ? { ok: true, note: 'Thanks! Every suggestion gets read.' } : { ok: true, note: "Thanks! It's saved and will send when you're back online." };
     },
-    // The suggestion form, over the page: the flag icon on every game's menu opens it. One form for every game.
+    // The suggestion form, over the page: the flag opens it. One form for every game. The page hears 'arcade-suggest'
+    // first, so a game that's running can pause itself.
     openSuggest() {
+      window.dispatchEvent(new Event('arcade-suggest'));
       let d = document.getElementById('arcade-suggest');
       if (!d) {
         document.body.insertAdjacentHTML('beforeend', SUGGEST_FORM);
@@ -203,10 +218,14 @@ function createArcade(game, onChange = () => {}) {
       if (q.has('code') || q.has('error')) history.replaceState(null, '', location.pathname);
     });
   }
-  // Every button marked data-arcade-suggest (the flag on each menu) gets the flag icon and opens the form.
-  if (typeof document !== 'undefined') for (const b of document.querySelectorAll('[data-arcade-suggest]')) {
-    if (!b.innerHTML.trim()) b.innerHTML = ARCADE_FLAG;
-    b.addEventListener('click', e => { e.stopPropagation(); account.openSuggest(); });
+  // The flag: a page's own buttons marked data-arcade-suggest, or else the fixed one over everything.
+  if (typeof document !== 'undefined') {
+    if (!document.querySelector('[data-arcade-suggest], .arcade-flag')) document.body.insertAdjacentHTML('beforeend', FLAG_BUTTON);
+    for (const b of document.querySelectorAll('[data-arcade-suggest], .arcade-flag')) {
+      if (!b.innerHTML.trim()) b.innerHTML = ARCADE_FLAG;
+      for (const t of ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend']) b.addEventListener(t, e => e.stopPropagation()); // never steers or fires
+      b.addEventListener('click', e => { e.stopPropagation(); b.blur(); account.openSuggest(); }); // blur: Space and Enter go back to the game after
+    }
   }
   return account;
 }

@@ -582,6 +582,7 @@ addEventListener('keyup', e => input.keys.delete(e.key?.toLowerCase()));
 addEventListener('blur', () => input.keys.clear());
 // Switching apps or tabs mid-run opens the pause menu.
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+window.addEventListener('arcade-suggest', pauseGame); // the feedback flag (js/arcade.js)
 
 // Touch: a floating joystick. Put a thumb down anywhere (even below the game) and drag: the direction is where you
 // swim, and the distance (up to STICK_R) is how fast. Mouse: the fish swims towards the pointer.
