@@ -348,29 +348,57 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
 
   const circles = obstacles(rockRand, CORAL, clear, group);
   const stalks = spot.floating ? floatingRocks(rockRand, spot.floating, clear, group, circles) : [];
-  // The rock column each floating rock stands on, set back behind it: faded into the water, wider at its foot.
+  // The rock spire each floating rock stands on, set back behind it and faded into the water: a crooked, layered
+  // stem with ledges, spreading into a broad foot on the sea bed.
   function column(g, v, s) {
     const X = sx(v, s.x, 1), reach = 420 * v.px;
     if (X < -reach || X > v.w + reach) return;
-    // A thin, knobbly stack of stones: each one a lumpy block, a shade darker on its underside, down to the sea bed.
-    const top = v.y + v.h / 2 / v.px, bottom = v.y - v.h / 2 / v.px, low = floorY(s.x) - 40, step = s.r * 0.62;
-    const first = Math.max(0, Math.floor((s.y - top) / step) - 1), last = Math.ceil((s.y - Math.max(low, bottom)) / step) + 1;
-    for (let i = last; i >= first; i--) { // from the foot up, so each stone sits on the one below
-      const y = s.y - i * step;
-      if (y < low) continue;
-      const wob = Math.sin(i * 2.4 + s.phase), foot = Math.max(0, 1 - (y - low) / 900);
-      const x = s.x + Math.sin(i * 0.55 + s.phase) * s.r * 0.22 * Math.min(1, i / 3), w = s.r * (0.4 + wob * 0.07 + foot * foot * 0.7), h = step * 0.66;
-      const rock = mix(wob > 0 ? 0x4d6674 : 0x425a68, waterAt(water, y), 0.5);
-      const X0 = sx(v, x - w, 1), X1 = sx(v, x + w, 1), Y0 = sy(v, y + h, 1), Y1 = sy(v, y - h, 1), c = (X1 - X0) * (0.2 + 0.08 * wob);
+    const low = floorY(s.x) - 60;
+    const top = Math.min(s.y, v.y + v.h / 2 / v.px + 80), bottom = Math.max(low, v.y - v.h / 2 / v.px - 80);
+    if (bottom >= top) return;
+    const mid = y => s.x + (Math.sin(y / 610 + s.phase) * 70 + Math.sin(y / 233 + s.phase * 3) * 22) * Math.min(1, (s.y - y) / 400);
+    const half = (y, side) => {
+      const foot = Math.max(0, 1 - (y - low) / 800), ledge = ((y / 310 + s.phase + side * 0.37) % 1 + 1) % 1; // widest just above each ledge's edge
+      return s.r * (0.27 + foot * foot * 0.75) + s.r * 0.17 * Math.max(0, 1 - ledge * 2.2) + Math.sin(y / 71 + s.phase * 5 + side * 2) * 9 + Math.sin(y / 31 + side * 4) * 5;
+    };
+    const ys = [top];
+    for (let y = Math.floor(top / 45) * 45; y > bottom; y -= 45) if (y < top) ys.push(y);
+    ys.push(bottom);
+    const edge = (side, k = 1) => ys.map(y => [sx(v, mid(y) + side * half(y, side) * k, 1), sy(v, y, 1)]);
+    const trace = (a, b) => { g.beginPath(); [...a, ...b.reverse()].forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...p)); g.closePath(); };
+    const tint = (color, y, amount) => css(mix(color, waterAt(water, y), amount));
+    const fill = g.createLinearGradient(0, sy(v, top, 1), 0, sy(v, bottom, 1));
+    fill.addColorStop(0, tint(0x4f6c78, top, 0.42));
+    fill.addColorStop(1, tint(0x3f5864, bottom, 0.42));
+    trace(edge(-1), edge(1));
+    g.fillStyle = fill;
+    g.fill();
+    trace(edge(1, 0.15), edge(1)); // the side away from the light
+    g.fillStyle = 'rgba(5,22,36,0.22)';
+    g.fill();
+    trace(edge(-1), edge(-1, 0.62)); // and the side towards it
+    g.fillStyle = 'rgba(200,238,255,0.12)';
+    g.fill();
+    for (let n = Math.floor(top / 155); n * 155 > bottom; n--) { // layers, and weed on some of the ledges
+      const y = n * 155 + Math.sin(n * 12.7 + s.phase) * 40;
+      if (y > s.y || y < low) continue;
+      const side = n % 2 ? 1 : -1, w = half(y, side), x = mid(y);
       g.beginPath();
-      g.moveTo(X0 + c, Y0); g.lineTo(X1 - c * 0.7, Y0 + (Y1 - Y0) * 0.08); g.lineTo(X1, Y0 + (Y1 - Y0) * 0.55);
-      g.lineTo(X1 - c, Y1); g.lineTo(X0 + c * 0.8, Y1 - (Y1 - Y0) * 0.05); g.lineTo(X0, Y0 + (Y1 - Y0) * 0.45);
-      g.closePath();
-      g.fillStyle = css(rock);
-      g.fill();
-      g.strokeStyle = css(mix(rock, 0x061722, 0.35));
-      g.lineWidth = Math.max(1, 5 * v.px);
+      g.moveTo(sx(v, x + side * w, 1), sy(v, y, 1));
+      g.quadraticCurveTo(sx(v, x + side * w * 0.4, 1), sy(v, y - 34, 1), sx(v, x - side * w * 0.25, 1), sy(v, y - 16, 1));
+      g.strokeStyle = 'rgba(5,22,36,0.3)';
+      g.lineWidth = Math.max(1, 7 * v.px);
+      g.lineCap = 'round';
       g.stroke();
+      if (((n * 7 + Math.floor(s.phase * 5)) % 4 + 4) % 4) continue;
+      g.strokeStyle = tint(n % 3 ? 0x3f9a72 : 0xc77892, y, 0.3);
+      g.lineWidth = Math.max(1, 9 * v.px);
+      for (const [dx, dy] of [[14, 52], [34, 34], [40, 8]]) {
+        g.beginPath();
+        g.moveTo(sx(v, x + side * (w - 6), 1), sy(v, y, 1));
+        g.quadraticCurveTo(sx(v, x + side * (w + dx * 0.4), 1), sy(v, y + 6, 1), sx(v, x + side * (w + dx), 1), sy(v, y + dy, 1));
+        g.stroke();
+      }
     }
   }
 
@@ -545,37 +573,108 @@ const standing = (sp, x, y) => {
   n.position.set(x, y);
   return n;
 };
-// Rock sprites are shared by every level: a few shapes in each colour.
+// Rock sprites are shared by every level: a few shapes in each colour. Each has a back (its dark edge), a fill (plain
+// stone) and a face (the detail, fading out at the edge). A formation paints all the backs, then the fills, then the
+// faces, so touching rocks melt into one mass with one outline.
 const rocks = new Map();
 function rockSprite(color, i, crack = false) {
   const key = `${color}/${i}/${crack}`;
   if (rocks.has(key)) return rocks.get(key);
   let seed = i * 97 + color % 1009 + 3;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647, R = (a, b) => a + rand() * (b - a);
-  const sp = sprite(236, 236, 1.6, g => {
-    boulder(g, R, color, 103, 118, 0.97, true);
+  const cy = 118, p1 = R(0, TAU), p2 = R(0, TAU);
+  const pts = Array.from({ length: 26 }, (_, k) => { // a craggy outline: broad lumps with small knocks in them
+    const a = k / 26 * TAU, m = 100 * (1 + 0.05 * Math.sin(a * 3 + p1) + 0.035 * Math.sin(a * 5 + p2) + R(-0.04, 0.035));
+    return [Math.cos(a) * m, cy + Math.sin(a) * m];
+  });
+  const trace = g => { g.beginPath(); pts.forEach(([x, y], k) => g[k ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); };
+  const back = sprite(244, 236, 1.6, g => { trace(g); g.fillStyle = css(OUTLINE); g.fill(); stroke(g, OUTLINE, 11); });
+  const fill = sprite(244, 236, 1.6, g => { trace(g); g.fillStyle = css(darken(color, 0.08)); g.fill(); });
+  const face = sprite(244, 236, 1.6, g => {
+    trace(g);
+    const grad = g.createLinearGradient(-60, cy + 100, 40, cy - 100);
+    grad.addColorStop(0, css(lighten(color, 0.24)));
+    grad.addColorStop(0.45, css(color));
+    grad.addColorStop(1, css(darken(color, 0.5)));
+    g.fillStyle = grad;
+    g.fill();
+    g.save();
+    g.clip();
+    for (let k = 0; k < 4; k++) { // layers in the stone, each with a lit lip under a dark seam
+      const y = cy - 62 + k * 40 + R(-10, 10), tilt = R(-14, 14);
+      for (const [dy, style, w] of [[0, css(OUTLINE, 0.3), 6], [-6, css(0xd8f4ff, 0.16), 4]]) {
+        g.strokeStyle = style;
+        g.lineWidth = w;
+        g.beginPath();
+        g.moveTo(-115, y + dy - tilt);
+        g.quadraticCurveTo(-55, y + dy + 12, 0, y + dy);
+        g.quadraticCurveTo(55, y + dy - 14, 115, y + dy + tilt);
+        g.stroke();
+      }
+    }
+    for (let k = 0; k < 16; k++) { // holes
+      const x = R(-80, 80), y = cy + R(-75, 60), r = R(2.5, 7.5);
+      blob(g, x, y - 2, r, r * 0.75); g.fillStyle = css(0xd8f4ff, 0.22); g.fill();
+      blob(g, x, y, r, r * 0.75); g.fillStyle = css(OUTLINE, 0.5); g.fill();
+    }
+    for (let k = 0; k < 5; k++) { // pink and orange crusts
+      const x = R(-85, 85), y = cy + R(-55, 45), tint = k % 2 ? 0xd9728f : 0xd98a5a;
+      for (let j = 0; j < 7; j++) { blob(g, x + R(-14, 14), y + R(-9, 9), R(3, 8), R(3, 6)); g.fillStyle = css(tint, 0.75); g.fill(); }
+    }
+    const patches = Array.from({ length: 4 }, () => [R(0.6, 2.5), R(16, 34)]); // weed in clumps over the top: angle, size
+    for (const [col, lift] of [[0x2f7d63, 0], [0x55b57a, 6]]) {
+      g.fillStyle = css(col);
+      for (const [a, size] of patches) for (let j = -3; j <= 3; j++) {
+        const t = a + j * 0.085, r = 99 + lift, len = size * (1 - Math.abs(j) / 4.5) * (0.6 + ((j * j * 7 + size) % 5) / 6) - lift;
+        if (len <= 2) continue;
+        blob(g, Math.cos(t) * r, cy + Math.sin(t) * r - len / 2, 8, len / 2 + 5);
+        g.fill();
+      }
+    }
+    const under = g.createLinearGradient(0, cy - 105, 0, cy - 30); // the underside, out of the light
+    under.addColorStop(0, css(OUTLINE, 0.34));
+    under.addColorStop(1, css(OUTLINE, 0));
+    g.fillStyle = under;
+    g.fillRect(-120, cy - 120, 240, 100);
     if (crack) { // cracks to read as breakable
-      g.save(); blob(g, 0, 118, 88, 86); g.clip();
       for (let k = 0; k < 3; k++) {
         let x = R(-40, 40), y = R(90, 160), a = R(0, TAU);
         g.beginPath(); g.moveTo(x, y);
         for (let j = 0; j < 4; j++) { a += R(-0.9, 0.9); x += Math.cos(a) * R(18, 34); y += Math.sin(a) * R(18, 34); g.lineTo(x, y); }
         stroke(g, 0x3a2a1a, 7);
       }
-      g.restore();
     }
+    g.restore();
+    g.globalCompositeOperation = 'destination-in'; // feather the edge, more underneath
+    const soft = g.createRadialGradient(0, cy + 14, 66, 0, cy + 4, 108);
+    soft.addColorStop(0, 'rgba(0,0,0,1)');
+    soft.addColorStop(1, 'rgba(0,0,0,0.15)');
+    g.fillStyle = soft;
+    g.fillRect(-122, 0, 244, 240);
+    g.globalCompositeOperation = 'source-over';
   });
+  const sp = { back, fill, face };
   rocks.set(key, sp);
   return sp;
 }
+// Rocks painted as one piece. parts: { x, y, r, color, i, crack } boulders, lowest or furthest first.
+// The sprites are made right way up, so they're flipped back in the sea's y-up world (moss on top).
+function formation(parts, under = null) {
+  const list = parts.map(p => ({ ...p, sp: rockSprite(p.color, p.i % 4, p.crack) }));
+  return new Node(g => {
+    under?.(g);
+    for (const layer of ['back', 'fill', 'face']) for (const p of list) {
+      const im = p.sp[layer], k = p.r / 100;
+      g.save();
+      g.translate(p.x, p.y);
+      g.scale(k, -k);
+      g.drawImage(im.c, -im.w / 2, 118 - im.h, im.w, im.h);
+      g.restore();
+    }
+  });
+}
 // A boulder centred on a collision circle.
-const rockAt = (x, y, r, color, i, crack = false) => {
-  const sp = rockSprite(color, i % 4, crack), k = r / 100;
-  const n = new Node(g => g.drawImage(sp.c, -sp.w / 2, -118, sp.w, sp.h));
-  n.position.set(x, y);
-  n.scale.setScalar(k);
-  return n;
-};
+const rockAt = (x, y, r, color, i, crack = false) => formation([{ x, y, r, color, i, crack }]);
 const caps = new Map();
 function capSprite(color) {
   if (caps.has(color)) return caps.get(color);
@@ -601,10 +700,19 @@ function floatingRocks(rand, count, clear, group, circles) {
     if (circles.some(c => Math.hypot(c.x - x, c.y - y) < c.r + r + 260)) continue;
     const n = 1 + Math.floor(rand() * 3), parts = [{ x, y, r }];
     for (let k = 1; k < n; k++) parts.push({ x: x + (k === 1 ? -1 : 1) * r * R(1, 1.25), y: y + R(-35, 25), r: r * R(0.55, 0.75) });
-    for (const p of parts) {
-      group.add(rockAt(p.x, p.y, p.r, i % 2 ? 0x6f8798 : 0x5f7687, i % 4));
-      circles.push({ x: p.x, y: p.y, r: p.r * 0.9 });
-    }
+    for (const p of parts) circles.push({ x: p.x, y: p.y, r: p.r * 0.9 });
+    const color = i % 2 ? 0x6f8798 : 0x647f86;
+    const keel = [{ x: x + R(-25, 25), y: y - r * 0.95, r: r * 0.34 }, { x: x + R(-20, 20), y: y - r * 0.55, r: r * 0.62 }];
+    const weeds = Array.from({ length: 6 }, () => ({ x: x + R(-0.85, 0.85) * r, y: y - R(0.35, 0.7) * r, len: R(0.5, 1.3) * r, lean: R(-40, 40) }));
+    group.add(formation([...keel, ...parts.slice(1), parts[0]].map((p, k) => ({ ...p, color, i: i + k })), g => {
+      g.lineCap = 'round';
+      for (const w of weeds) {
+        g.beginPath();
+        g.moveTo(w.x, w.y);
+        g.bezierCurveTo(w.x + w.lean, w.y - w.len * 0.4, w.x - w.lean, w.y - w.len * 0.7, w.x + w.lean * 0.6, w.y - w.len);
+        stroke(g, 0x2f7d63, 9);
+      }
+    }));
     if (rand() < 0.6) {
       const cap = standing(capSprite(0xff6f91 + (i % 3) * 0x1800), x, y + r * 0.62);
       cap.scale.setScalar(r / 150);
@@ -622,10 +730,14 @@ function obstacles(rand, CORAL, clear, group) {
   const R = (a, b) => a + rand() * (b - a), circles = [], floor = -WORLD.y - 50, half = WORLD.x - 300, n = OBSTACLES.count;
   let lastArch = false, arches = 0, edge = -Infinity; // edge: where the last pillar or arch ends
   const GAP = 420; // open water between neighbours, so there's always a run-up to an arch's cracked door
-  const rock = (x, y, r, k, into = group) => {
-    into.add(rockAt(x, y, r, k % 2 ? 0x6f8798 : 0x5f7687, Math.abs(k)));
+  let parts = [];
+  const rock = (x, y, r, k) => {
+    const color = 0x647d8c, last = parts[parts.length - 1];
+    if (last && Math.hypot(x - last.x, y - last.y) < (r + last.r) * 1.2) parts.push({ x: (x + last.x) / 2, y: (y + last.y) / 2, r: Math.min(r, last.r) * 0.92, color, i: Math.abs(k) + 1 }); // fills the waist between two
+    parts.push({ x, y, r, color, i: Math.abs(k) });
     circles.push({ x, y, r: r * 0.9 });
   };
+  const build = () => { group.add(formation(parts)); parts = []; };
   const cap = (x, y, r) => {
     const node = standing(capSprite(CORAL[Math.floor(rand() * CORAL.length)]), x, y - r * 0.2);
     node.scale.setScalar(r / 130);
@@ -650,6 +762,7 @@ function obstacles(rand, CORAL, clear, group) {
         rock(lx = x + R(-30, 30), y, r, k);
         last = r;
       }
+      build();
       if (rand() < 0.75) cap(lx, y + last * 0.86, last * 1.1);
     } else { // a tall arch: going over the top is a long way round, smashing through its doors is the shortcut
       const h = R(1150, 1700), r = r0, doorTop = floor + Math.min(h * 0.45, 640);
@@ -661,6 +774,7 @@ function obstacles(rand, CORAL, clear, group) {
         }
         const mesh = new Node();
         door.forEach((y, k) => mesh.add(rockAt(x + side * w, y, r * 1.02, 0xc09a68, k, true)));
+        build(); // each leg's solid part
         group.add(mesh);
         for (const y of door) circles.push({ x: x + side * w, y, r: r * 0.9, crack: id, mesh });
       }
@@ -668,6 +782,7 @@ function obstacles(rand, CORAL, clear, group) {
         const a = Math.PI * k / 8;
         rock(x - Math.cos(a) * w, floor + h - r + Math.sin(a) * r * 2.2, r, k);
       }
+      build();
       cap(x, floor + h + r * 2.1, r * 1.3);
     }
   }
@@ -736,15 +851,16 @@ export function makeWreck(rand) {
 export function makeLair(rand) {
   const R = (a, b) => a + rand() * (b - a), floor = -WORLD.y - 20;
   const circles = [{ x: 0, y: floor + 260, r: 380 }, { x: -330, y: floor + 150, r: 240 }, { x: 330, y: floor + 170, r: 240 }, { x: 0, y: floor + 560, r: 230 }];
-  const mesh = new Node();
+  const mesh = new Node(), parts = [];
   for (const i of [3, 1, 2, 0]) { // the top first, so the big rock overlaps it
     const c = circles[i];
-    mesh.add(rockAt(c.x, c.y, c.r * 1.04, i ? 0x56626e : 0x4b5662, i));
+    parts.push({ x: c.x, y: c.y, r: c.r * 1.04, color: i ? 0x56626e : 0x4b5662, i });
     for (let k = 0; k < 3; k++) {
       const a = R(0, TAU), d = R(c.r * 0.25, c.r * 0.55);
-      mesh.add(rockAt(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, c.r * R(0.3, 0.45), 0x525e6a, k));
+      parts.push({ x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d, r: c.r * R(0.3, 0.45), color: 0x525e6a, i: k });
     }
   }
+  mesh.add(formation(parts));
   const holes = [{ x: -560, y: floor + 170, dir: -1 }, { x: 560, y: floor + 190, dir: 1 }, { x: 0, y: floor + 790, dir: 0 }];
   for (const h of holes) { // a dark cave mouth on the rock's face, turned the way the eel comes out
     const mouth = new Node(g => {
