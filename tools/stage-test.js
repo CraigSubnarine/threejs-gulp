@@ -51,6 +51,9 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
       game.startRun(7); game.G.player.safe = 1e6; step(2);
       return { stuck: stuck.slice(0, 5), count: stuck.length };
     }); check('a full-size fish can reach every shard (25 seas)', r.count === 0, r); }
+  { const r = await get(() => { const P = game.G.player; P.safe = 1e6; while (P.tier < STAGE.sizes) game.feed(5); game.G.points = 0; app.state = 'playing'; const s = game.G.stageShards.find(s => s.i === 4); Object.assign(P, { x: s.x, y: s.y + 700, vx: 0, vy: 0 });
+      let i = 0; for (; i < 900 && !game.G.shards.has(4); i++) { app.state = 'playing'; P.safe = 1e6; game.G.points = 0; const dx = s.x - P.x, dy = s.y - P.y, d = Math.hypot(dx, dy); P.vx = dx / d * 300; P.vy = dy / d * 300; game.update(1 / 60); }
+      const out = { phase: game.G.phase, took: game.G.shards.has(4), frames: i }; game.startRun(7); game.G.player.safe = 1e6; step(2); return out; }); check('a full-size fish swims down into the wreck and takes its shard, Moray awake', r.phase === 'apex' && r.took, r); }
   const take = () => ev(() => { const P = game.G.player, sh = game.G.stageShards[0]; P.safe = 1e6; Object.assign(P, { x: sh.x, y: sh.y, vx: 0, vy: 0 }); game.update(1/60); return [game.G.shards.size, game.G.stageShards.length]; });
   { const r = await take(); check('touching a shard takes it', r[0] === 1 && r[1] === 4, r); }
   // bonus rounds at sizes 5 and 9, and back to the same place afterwards

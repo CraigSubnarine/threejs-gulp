@@ -1408,7 +1408,7 @@ function update(dt) {
   for (const f of G.fish) setRim(f.obj, 0xff2020, play && P.alive && canEat(f, P) && Math.hypot(f.x - P.x, f.y - P.y) < 550 + f.len / 2 ? 0.035 + 0.015 * Math.sin(G.t * 9) : 0);
   if (play && P.alive && G.phase === 'swim') collide();
   updateOysters(dt, play && P.alive && G.phase === 'swim');
-  updateShard(dt, play && P.alive && G.phase === 'swim');
+  updateShard(dt, play && P.alive && (G.phase === 'swim' || G.stage && G.phase === 'apex')); // full size wakes the Moray: shards still count
   if (G.portal) updatePortal(dt);
   if (play) updatePickup(dt);
   if (play) { // the camera follows you (looking a little ahead), swings with your swimming and pulls back as you grow
