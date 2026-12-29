@@ -137,7 +137,7 @@ function updateHud() {
   const combo = G.comboT > 0 && G.combo > 1 ? `×${Math.min(G.combo, G.stats.comboMax)}` : '';
   if (shown.score !== G.score) $('score').textContent = (shown.score = G.score).toLocaleString();
   if (shown.combo !== combo) $('combo').textContent = shown.combo = combo;
-  const where = G.pvp ? G.pvp.whereText() : G.bonus ? `BONUS \u00B7 ${Math.ceil(Math.max(0, G.bonus.t))}s \u00B7 ${G.bonus.kind === 'race' ? `ring ${G.bonus.next}/${EXTRAS.race.gates}` : `${G.bonus.eaten} gulped`}` : G.stage ? `${G.zone.name} \u00B7 size ${P.tier}/${STAGE.sizes}` : `${G.world ? `World ${G.world + 1} \u00B7 ` : ''}${G.zone.name} ${G.index + 1}/${LEVELS_PER_ZONE}`;
+  const where = G.pvp ? G.pvp.whereText() : G.bonus ? `BONUS \u00B7 ${Math.ceil(Math.max(0, G.bonus.t))}s \u00B7 ${G.bonus.kind === 'race' ? `ring ${G.bonus.next}/${EXTRAS.race.gates}` : `${G.bonus.eaten} gulped`}` : G.stage ? `${G.world ? `World ${G.world + 1} \u00B7 ` : ''}${G.zone.name} \u00B7 size ${P.tier}/${STAGE.sizes}` : `${G.world ? `World ${G.world + 1} \u00B7 ` : ''}${G.zone.name} ${G.index + 1}/${LEVELS_PER_ZONE}`;
   if (shown.where !== where) $('whereName').textContent = shown.where = where;
   const fill = `${G.pvp ? (P.tier >= PVP.tiers ? 100 : (G.meter % PVP.perTier) / PVP.perTier * 100) : G.bonus ? Math.min(100, Math.max(0, G.bonus.t / EXTRAS[G.bonus.kind].time * 100)) : G.stage ? (P.tier >= STAGE.sizes ? 100 : G.meter / stage.need(P.tier) * 100) : (G.meter / METER_NEED) * 100}%`; // online: progress to your next size
   if (shown.fill !== fill) $('meterFill').style.width = shown.fill = fill;
@@ -150,7 +150,7 @@ function updateHud() {
   // Once-per-level powers you still have, so you know what's left.
   const perks = [P.confused > 0 && `DIZZY ${Math.ceil(P.confused)}s`, P.lives && `\u2665 \u00D7${P.lives}`, P.power && `${PICKUPS.kinds[P.power.kind].name.toUpperCase()} ${Math.ceil(P.power.t)}s`, P.shields && `SHIELD ×${P.shields}`, P.gulps && `GULP ×${P.gulps}`, windLeft() && 'SECOND WIND'].filter(Boolean).join(' · ');
   const shards = [...Array(LEVELS_PER_ZONE).keys()].map(i => (G.shards.has(i) ? '\u25C6' : '\u25C7')).join('');
-  const pearls = G.stage ? `\u25C9 ${G.pearls % PEARLS_PER_POINT}/${PEARLS_PER_POINT}` : G.pvp ? `\u25C9 ${G.pearls} pearls \u00B7 size ${P.tier}/${PVP.tiers}` : `\u25C9 ${G.pearls % PEARLS_PER_POINT}/${PEARLS_PER_POINT} \u00B7 ${shards}`; // pearls towards the next bonus skill point, and this world's shards
+  const pearls = G.pvp ? `\u25C9 ${G.pearls} pearls \u00B7 size ${P.tier}/${PVP.tiers}` : `\u25C9 ${G.pearls % PEARLS_PER_POINT}/${PEARLS_PER_POINT} \u00B7 ${shards}`; // pearls towards the next bonus skill point, and this world's shards
   if (shown.pearls !== pearls) $('pearls').textContent = shown.pearls = pearls;
   if (shown.perks !== perks) $('perks').textContent = shown.perks = perks;
   const charge = Math.round(P.charge * 50) / 50; // the boost button fills up like a clock while it recharges
@@ -175,7 +175,7 @@ function updateHud() {
 function shardArrow() {
   const el = $('shardArrow');
   let show = false;
-  const target = extras.gate() ?? G.portal ?? (G.apex?.mode === 'lurk' ? G.lair : G.stats.shardSense && G.phase === 'swim' ? G.shard : null);
+  const target = extras.gate() ?? G.portal ?? (G.apex?.mode === 'lurk' ? G.lair : (G.stats.shardSense || G.stage && G.apexDone) && G.phase === 'swim' ? G.shard : null);
   if (target) {
     tmp.set(target.x, target.y, 0).project(camera);
     if (Math.abs(tmp.x) > 0.92 || Math.abs(tmp.y) > 0.92) {
@@ -196,7 +196,8 @@ const G = { mode: 'menu', phase: 'swim', level: 1, zone: null, index: 0, spot: n
   oysters: [], pickups: [], pickT: 0, pickRand: null, pearls: 0, inkT: 0, pvp: null, // pvp: the online match (js/pvp.js) while one is on
   stage: false, treeT: 0, // stage: the Sunny Reef as one continuous sea (js/stage.js)
   trial: null, bonus: null, // trial: a "try the new stuff" run (no scores saved); bonus: the bonus round you're in
-  world: 0, shards: new Set(), worldPearls: 0, wreck: null, shard: null, portal: null, newWorld: false }; // shards: level indexes (0-4) whose shard you have
+  world: 0, shards: new Set(), worldPearls: 0, wreck: null, shard: null, portal: null, newWorld: false,
+  stageShards: [], bonusNext: null, resume: null, apexDone: false }; // stage: its hidden shards, a bonus round due, where to come back to, the Moray beaten // shards: level indexes (0-4) whose shard you have
 
 const P = { obj: null, x: 0, y: 0, vx: 0, vy: 0, len: fishLen(1), tier: 1, face: 1, pulse: 0, safe: 0, alive: false, phase: 0, gulp: 0, boost: 0, charge: 1,
   stun: 0, shields: 0, gulps: 0, lives: 0, air: false, confused: 0, suckCharge: 1, glow: EXTRAS.dark.base, power: null, ghost: 0, regrowT: 0, stingT: 0, aura: null }; // power: the timed power-up you have ({ kind, t })
@@ -213,24 +214,28 @@ setClass(CLASSES[0]);
 const windLeft = () => G.stats.secondWind - G.windUsed;
 const SHALLOW = WORLD.y; // the usual half-height of the sea (the stage's is deeper)
 const myLen = tier => (G.stage ? stage.len(tier) : fishLen(tier));
+// The stage's sizes counted as the five levels of a world: score multipliers, fish speed and fish unlocks use this.
+const band = size => Math.min(LEVELS_PER_ZONE, 1 + Math.floor((size - 1) * LEVELS_PER_ZONE / STAGE.sizes));
+const seedLevel = () => (G.stage ? G.world * LEVELS_PER_ZONE + 1 : G.level); // the stage's sea stays the same as you grow
 
 // Build one level: its scenery, its fish, its spawner. You start it at tier 1.
 function startLevel() {
+  G.stage = G.mode === 'play' && !G.pvp && !G.bonus && !G.trial && !window.classicLevels && G.world % ZONES.length === 0; // classicLevels: the playtest's switch for the level-by-level game
   const info = levelInfo(G.level, G.world);
   removeApex();
   removePortal();
   G.scenery?.dispose();
   WORLD.y = G.stage ? STAGE.depth : SHALLOW;
   let spot = info.spot;
-  if (G.stage) spot = { ...spot, sub: 'Start in the shallows. Grow to go deeper', floating: STAGE.floating, spires: 16, water: { top: 0x8be3f2, bottom: 0x06223e } };
+  if (G.stage) spot = { ...info.zone.levels[0], sub: 'Start in the shallows. Grow to go deeper', floating: STAGE.floating, spires: 16, water: { top: 0x8be3f2, bottom: 0x06223e } };
   const lap = Math.floor(G.world / ZONES.length);
   if (lap > 0) { // the worlds have come round again: the same zone, its water tinted round the colour wheel
     const w = spot.water ?? info.zone.water, hue = c => hueShift(c, SHARDS.worldHue * lap);
     spot = { ...spot, water: { top: hue(w.top), bottom: hue(w.bottom) } };
   }
-  Object.assign(G, { zone: info.zone, index: info.index, spot, water: spot.water ?? info.zone.water });
+  Object.assign(G, { zone: info.zone, index: G.stage ? 0 : info.index, spot, water: spot.water ?? info.zone.water });
   // The wreck hiding this level's shard: somewhere out in the wide sea, a different place each run.
-  const wr = mulberry32(hashSeed(`${G.seed}/${G.level}/wreck`)), side = wr() < 0.5 ? -1 : 1;
+  const wr = mulberry32(hashSeed(`${G.seed}/${seedLevel()}/wreck`)), side = wr() < 0.5 ? -1 : 1;
   const wreckX = side * Math.min(WORLD.x - 1300, WORLD.x * (SHARDS.wreckFrom + wr() * 0.5));
   // A lair apex (the Giant Moray) gets its own holed rock on the zone's last level, on the other side from the wreck,
   // so the fight never gets in the way of the shard.
@@ -250,6 +255,7 @@ function startLevel() {
     G.lair = { x: lairX, y: -WORLD.y + 450, holes: lair.holes.map(h => ({ ...h, x: h.x + lairX })) };
   }
   G.shard = null;
+  G.stageShards = G.stage ? placeStageShards(wreckX + wreck.shard.x, wreck.shard.y) : [];
   if (G.mode === 'play' && !G.pvp && !G.bonus && !G.stage && !G.shards.has(G.index)) { // already found on an earlier lap: no shard this time (none online)
     const sh = makeShard();
     sh.root.position.set(wreckX + wreck.shard.x, wreck.shard.y, 0);
@@ -267,7 +273,7 @@ function startLevel() {
   G.spawnT = 0;
   if (G.bonus) { for (const o of G.oysters) scene.remove(o.obj.root); G.oysters = []; } else placeOysters();
   removePickup();
-  G.pickRand = mulberry32(hashSeed(`${G.seed}/${G.level}/pickups`));
+  G.pickRand = mulberry32(hashSeed(`${G.seed}/${seedLevel()}/pickups`));
   G.pickT = G.trial === 'tricks' ? 2 : PICKUPS.every * 0.5;
   if (G.mode === 'play') {
     Object.assign(P, { x: 0, y: 0, vx: 0, vy: 0, tier: 1, safe: PLAYER.safe, stun: 0, shields: G.stats.shields, gulps: G.stats.gulps, power: null, glow: EXTRAS.dark.base });
@@ -726,7 +732,9 @@ function sizeUp(grow) {
   burst(P.x, P.y, 24, 260);
   jingle([523, 659, 784, 1047]);
   buzz(60);
-  noteProgress({ level: 1 + Math.floor((P.tier - 1) / 3), score: G.score });
+  G.level = G.world * LEVELS_PER_ZONE + band(P.tier);
+  noteProgress({ level: G.level, score: G.score });
+  G.bonusNext = P.tier === 5 ? 'feast' : P.tier === 9 ? 'race' : G.bonusNext; // two bonus rounds on the way up
   if (P.tier >= STAGE.sizes) return startApex();
   const point = P.tier % 2 === 1;
   if (point) { G.points++; G.treeT = 1.4; }
@@ -759,7 +767,7 @@ function die(f) {
 function placeOysters() {
   for (const o of G.oysters) scene.remove(o.obj.root);
   G.oysters = [];
-  const rand = mulberry32(hashSeed(`${G.seed}/${G.level}/oysters`)), size = OYSTER.size, y = -WORLD.y - 12;
+  const rand = mulberry32(hashSeed(`${G.seed}/${seedLevel()}/oysters`)), size = OYSTER.size, y = -WORLD.y - 12;
   for (let i = 0; i < OYSTER.perLevel; i++) {
     let x = 0;
     for (let k = 0; k < 30; k++) { // somewhere clear of rocks, not right where you start
@@ -1196,35 +1204,60 @@ function apexDefeated(A) {
 // ---------- Shards, the orb and the portal ----------
 // The level card's reminder: every level hides its own shard.
 const shardNote = () => (G.shards.has(G.index) ? `◆ You already found this level's shard` : `◇ Shard ${G.index + 1} of ${LEVELS_PER_ZONE} is hidden in a wreck here`);
+// The stage hides all five at once: four on floating rocks, each deeper than the last, and one in the wreck.
+function placeStageShards(wx, wy) {
+  const rand = mulberry32(hashSeed(`${G.seed}/${seedLevel()}/shards`)), list = [];
+  STAGE.shardDepths.forEach((depth, i) => {
+    const y = stage.yAt(depth), near = G.scenery.floating.filter(c => Math.abs(c.x) < 4500).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y)).slice(0, 4);
+    const c = near[Math.floor(rand() * near.length)];
+    list.push({ i, x: c.x, y: c.y + c.r * 1.7 + 70 });
+  });
+  list.push({ i: STAGE.shardDepths.length, x: wx, y: wy });
+  return list.filter(s => !G.shards.has(s.i)).map(s => {
+    const sh = makeShard();
+    sh.root.position.set(s.x, s.y, 0);
+    G.scenery.group.add(sh.root);
+    return { ...s, ...sh };
+  });
+}
 // The shard glints once you're close; touch it to take it.
 function updateShard(dt, live) {
+  if (G.stage) G.shard = G.stageShards.reduce((best, s) => (!best || Math.hypot(s.x - P.x, s.y - P.y) < Math.hypot(best.x - P.x, best.y - P.y) ? s : best), null); // the nearest one
   const sh = G.shard;
   if (!sh) return;
   const d = Math.hypot(P.x - sh.x, P.y - sh.y);
   sh.gem.rotation.y += dt * 1.5;
   sh.glint.visible = G.mode === 'play' && d < 1100 && G.t * 3 % 1 < 0.75;
   if (live && d < P.len * SHAPE_R[G.cls.spec.shape] + 45 + (G.stats.magnet ? 120 : 0)) {
-    G.shards.add(G.index);
+    G.shards.add(sh.i ?? G.index);
     G.scenery.group.remove(sh.root);
+    G.stageShards = G.stageShards.filter(s => s !== sh);
     G.shard = null;
     const pts = SHARDS.points * G.level, n = G.shards.size;
     G.score += pts;
-    banner(`SHARD ${n}/${LEVELS_PER_ZONE}`, n >= LEVELS_PER_ZONE ? 'The orb is whole! Beat the apex to open the portal.' : `+${pts.toLocaleString()} · each level hides one: find all ${LEVELS_PER_ZONE} to open the portal`, 2200);
+    banner(`SHARD ${n}/${LEVELS_PER_ZONE}`, n >= LEVELS_PER_ZONE ? (G.apexDone ? 'The orb is whole!' : 'The orb is whole! Beat the apex to open the portal.') : `+${pts.toLocaleString()} · ${G.stage ? 'the others glow at other depths' : 'each level hides one'}: find all ${LEVELS_PER_ZONE} to open the portal`, 2200);
     burst(sh.x, sh.y, 30, 260);
     jingle([659, 988, 1319, 1760], 80);
     buzz(80);
+    if (G.stage && G.apexDone && n >= LEVELS_PER_ZONE) openPortal(); // the Moray is already beaten
   }
 }
 // After the apex: with all five shards the orb opens a portal; without them the portal stays dark and the world
 // starts over (faster), keeping the shards you found.
 function worldEnd() {
-  if (G.stage) { // the stage ends with the Moray
-    G.phase = 'done';
-    G.score += CLEAR_BONUS * 5;
-    return runOver({ score: G.score, level: 1, cleared: true });
-  }
   const n = G.shards.size;
+  if (G.stage) { // the Moray is beaten: with all five shards the portal opens, without them you go and find the rest
+    G.apexDone = true;
+    P.safe = 2;
+    if (n >= LEVELS_PER_ZONE) return openPortal();
+    G.phase = 'swim';
+    banner('THE REEF IS YOURS!', `The portal needs ${LEVELS_PER_ZONE - n} more shard${LEVELS_PER_ZONE - n > 1 ? 's' : ''}. Follow the arrow`, 3500);
+    return;
+  }
   if (n < LEVELS_PER_ZONE) return levelCleared('ZONE CLEAR!', ` · the portal is dark: ${n}/${LEVELS_PER_ZONE} shards`);
+  openPortal();
+}
+function openPortal() {
   G.phase = 'portal';
   removePortal();
   const side = P.x > 0 ? -1 : 1, x = clamp(P.x + side * Math.min(520, (view.x1 - view.x0) * 0.3), -WORLD.x + 300, WORLD.x - 300);
@@ -1266,7 +1299,7 @@ function enterWorld(kept = []) {
   const free = G.cls.free ? [G.cls.free] : [];
   G.owned = [...new Set([...free, ...kept.filter(id => G.owned.includes(id))])];
   G.stats = computeStats(G.cls.key, G.owned);
-  Object.assign(G, { world: G.world + 1, shards: new Set(), worldPearls: 0, newWorld: true, windUsed: 0 });
+  Object.assign(G, { world: G.world + 1, shards: new Set(), worldPearls: 0, newWorld: true, windUsed: 0, apexDone: false, bonusNext: null });
   G.score += CLEAR_BONUS * G.level;
   G.points += 1; // the level's own point
   removePortal();
@@ -1279,7 +1312,8 @@ function nextLevel() {
   if (G.phase !== 'tree') return;
   if (G.stage) { // back where you were, with your new skill
     Object.assign(P, { safe: 1.5, shields: G.stats.shields, gulps: G.stats.gulps });
-    G.phase = 'swim';
+    G.phase = G.bonusNext ? 'fadeout' : 'swim';
+    G.phaseT = G.bonusNext ? FADE_OUT_T : 0;
     return;
   }
   G.phase = 'fadeout';
@@ -1288,6 +1322,13 @@ function nextLevel() {
 // Behind the fade: everything is rescaled so the new level is built at the usual size. You and the camera shrink
 // by the same factor, so on screen nothing jumps.
 function swapLevel() {
+  if (G.stage && G.bonusNext) { // out of the reef for a bonus round: remember where you were
+    const kind = G.bonusNext;
+    G.bonusNext = null;
+    G.resume = { x: P.x, y: P.y, tier: P.tier, len: P.len, meter: G.meter };
+    return startBonus(kind);
+  }
+  if (G.bonus && G.resume) return backToReef();
   const bonus = !G.bonus && !G.pvp && !G.newWorld && EXTRAS.after[G.index];
   if (bonus) return startBonus(bonus);
   if (G.bonus) { G.bonus = null; P.tier = 1; P.len = fishLen(3); }
@@ -1298,10 +1339,25 @@ function swapLevel() {
   P.len = len;
   G.phase = 'fadein';
   G.phaseT = FADE_IN_T;
-  banner(G.newWorld ? `WORLD ${G.world + 1}` : G.zone.name.toUpperCase(), `${G.newWorld ? `${G.zone.name} · ` : ''}Level ${G.index + 1}/${LEVELS_PER_ZONE} · ${G.spot.name}
+  banner(G.newWorld ? `WORLD ${G.world + 1}` : G.zone.name.toUpperCase(), G.stage ? `${G.zone.name} again, faster this time\nFive new shards are hidden from the shallows to the deep` : `${G.newWorld ? `${G.zone.name} · ` : ''}Level ${G.index + 1}/${LEVELS_PER_ZONE} · ${G.spot.name}
 ${shardNote()}`, 2600);
   G.newWorld = false;
   jingle([392, 523, 659], 110);
+}
+// After a stage bonus round: the same reef, you where you left off.
+function backToReef() {
+  const { meter, ...you } = G.resume;
+  G.bonus = G.resume = null;
+  startLevel();
+  Object.assign(P, you, { safe: 2.5 });
+  G.meter = meter;
+  Object.assign(cam, { x: P.x, y: P.y, dist: camDist((STAGE.view.base + STAGE.view.per * P.len) * zoomMul()) });
+  placeCamera();
+  clearFish();
+  for (let i = 0; i < 18; i++) spawn(true);
+  G.phase = 'fadein';
+  G.phaseT = FADE_IN_T;
+  banner('BACK TO THE REEF', `Size ${P.tier}. Keep growing`, 1800);
 }
 // A bonus round: the level you just cleared again, without its dangers, against the clock.
 function startBonus(kind) {
@@ -1345,7 +1401,7 @@ function update(dt) {
     G.phase = 'tree';
     openTree();
     $('treeTitle').textContent = `SIZE ${P.tier}!`;
-    $('treeNext').textContent = 'Keep swimming';
+    $('treeNext').textContent = G.bonusNext ? 'Bonus round!' : 'Keep swimming';
   }
   if (G.apex) updateApex(dt);
   // Nearby fish that can eat you get a pulsing red rim. Done here so online guests, whose fish come from the host, get it too.
@@ -1379,7 +1435,7 @@ function update(dt) {
   G.comboT -= dt;
   G.inkT -= dt;
   if (G.phaseT > 0 && (G.phaseT -= dt) <= 0) {
-    if (G.phase === 'dying') runOver({ score: G.score, level: G.level, eatenBy: G.eatenBy, how: G.how, world: G.world + 1, shards: G.shards.size });
+    if (G.phase === 'dying') runOver({ score: G.score, level: G.level, eatenBy: G.eatenBy, how: G.how, world: G.world + 1, shards: G.shards.size, size: G.stage ? P.tier : 0 });
     else if (G.phase === 'cleared') { G.phase = 'widen'; G.phaseT = WIDEN_T; }
     else if (G.phase === 'widen') { G.phase = 'tree'; openTree(); }
     else if (G.phase === 'bonusend') { G.phase = 'fadeout'; G.phaseT = FADE_OUT_T; }
@@ -1434,7 +1490,7 @@ const pvp = createPvp({ Node, Vec3, G, P, scene, cam, camera, icons, makeFish, c
 // trial: try one of the newer features straight away (the menu's "Try the new stuff"). Trial runs save no scores.
 function startRun(seed = Math.floor(Math.random() * 1e9), classKey = 'shark', trial = null) {
   setClass(CLASSES.find(c => c.key === classKey) ?? CLASSES[0]);
-  Object.assign(G, { mode: 'play', seed, level: 1, score: 0, combo: 0, comboT: 0, points: 0, windUsed: 0, pearls: 0, world: 0, shards: new Set(), worldPearls: 0, newWorld: false, owned: G.cls.free ? [G.cls.free] : [], trial, bonus: null, stage: !trial && !window.classicLevels }); // classicLevels: the playtest's switch for the level-by-level game (Kelp Forest, portals and online still use levels)
+  Object.assign(G, { mode: 'play', seed, level: 1, score: 0, combo: 0, comboT: 0, points: 0, windUsed: 0, pearls: 0, world: 0, shards: new Set(), worldPearls: 0, newWorld: false, owned: G.cls.free ? [G.cls.free] : [], trial, bonus: null, bonusNext: null, resume: null, apexDone: false });
   if (trial === 'deep') G.level = 4;
   if (trial === 'feast') G.level = 2;
   if (trial === 'race') G.level = 4;
@@ -1481,7 +1537,7 @@ window.game = {
   manual: false, // the playtest sets this and steps the game itself
   startRun, toMenu, update, render, spawnFish, speciesAt, boost, extras, stage, feed, suck: () => app.state === 'playing' && extras.suck(), nextLevel, buy, spawnPickup, enterWorld, pvp, G, cam, camera, icons,
   get shake() { return shake; },
-  get info() { return { score: G.score, level: G.level, world: G.world, shards: G.shards.size, worldPearls: G.worldPearls, zone: G.zone.name, index: G.index, spot: G.spot.name, tier: P.tier, points: G.points, owned: G.owned, stats: G.stats, free: G.cls.free }; },
+  get info() { return { score: G.score, level: G.level, world: G.world, shards: G.shards.size, size: G.stage ? P.tier : G.resume?.tier ?? 0, worldPearls: G.worldPearls, zone: G.zone.name, index: G.index, spot: G.spot.name, tier: P.tier, points: G.points, owned: G.owned, stats: G.stats, free: G.cls.free }; },
 };
 addEventListener('resize', resize);
 resize();

@@ -96,6 +96,7 @@
   #depth { position: fixed; z-index: 1; left: max(8px, env(safe-area-inset-left)); top: 42%; height: 34%; width: 10px; border-radius: 6px; background: rgb(190 50 40 / .75); border: 2px solid rgb(255 255 255 / .75); pointer-events: none; }
   #depth[hidden], #danger[hidden] { display: none; }
   #depthSafe { position: absolute; left: 0; right: 0; top: 0; background: #2f8fc4; border-bottom: 3px solid #ffd23b; transition: height .5s; }
+  #depthShards u { position: absolute; left: 100%; width: 8px; height: 8px; margin: -4px 0 0 3px; background: #ffd23b; border: 1px solid var(--deep); transform: rotate(45deg); }
   #depthYou { position: absolute; left: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--deep); box-sizing: border-box; }
   #danger { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 90px 24px rgb(255 30 20 / .75); animation: danger .8s ease-in-out infinite alternate; }
   @keyframes danger { from { opacity: .45; } }
@@ -249,13 +250,13 @@
 </head>
 <body>
 <div id="hud" hidden>
-  <div class="top"><span id="score">0</span><span id="combo"></span><span id="where"><b id="whereName"></b><small id="pearls" title="Pearls towards your next bonus skill point, then this world's 5 shards (one hidden in each level)"></small></span></div>
+  <div class="top"><span id="score">0</span><span id="combo"></span><span id="where"><b id="whereName"></b><small id="pearls" title="Pearls towards your next bonus skill point, then this world's 5 shards"></small></span></div>
   <div id="chain"></div>
   <div id="meterRow"><div id="meter"><i id="meterFill"></i><s style="left:33.3%"></s><s style="left:66.6%"></s></div></div>
   <div id="boss" hidden><span id="bossName"></span><div id="bossBar"><i id="bossFill"></i></div></div>
   <div id="perks"></div>
 </div>
-<div id="depth" hidden><i id="depthSafe"></i><b id="depthYou"></b></div>
+<div id="depth" hidden><i id="depthSafe"></i><span id="depthShards"></span><b id="depthYou"></b></div>
 <div id="danger" hidden></div>
 <div id="fade"></div>
 <div id="banner" hidden><b id="bannerTitle"></b><span id="bannerSub"></span></div>
@@ -364,11 +365,12 @@
     <label class="row">Vibration <input type="checkbox" id="vibrate"></label>
     <label class="row">Zoom <select id="zoom"><option value="close">Close</option><option value="normal">Normal</option><option value="far">Far</option></select></label>
     <p class="hint"><b>Phone:</b> touch anywhere and drag, like a joystick. The further you drag, the faster you swim. Tap <b>BOOST</b> (bottom right) for a burst of speed; it takes a few seconds to recharge. <b>Computer:</b> your fish follows the mouse, or use the arrow keys or WASD. Click or press Space to boost.</p>
-    <p class="hint">The bar at the top shows what you can eat (green) and what can eat you (red). Eat to fill your meter: you grow at each mark, and a full meter clears the level. One bite from a bigger fish and the run is over.</p>
+    <p class="hint">The bar at the top shows what you can eat (green) and what can eat you (red). Eat to fill your meter and grow. One bite from a bigger fish and the run is over.</p>
+    <p class="hint">The <b>Sunny Reef</b> is one deep sea with twelve sizes: small fish near the surface, big ones further down. The bar on the left shows your depth: <b>blue</b> is safe for your size. Go into the <b>red</b> and hunters come for you. At full size the <b>Giant Moray</b> wakes at the bottom. The <b>Kelp Forest</b> is played in levels: a full meter clears one.</p>
     <p class="hint"><b>Oysters</b> on the sea floor open to show a pearl: grab it before the shell snaps shut (while you're small, the snap eats you). Every 5 pearls give a bonus skill point. <b>Cracked</b> (sandy) rock pillars smash if you boost into them. <b>Bubbles</b> drifting down hold power-ups: Shock, Shrink, Rush, Bubble Shield and Extra Life.</p>
-    <p class="hint"><b>SUCK</b> (or E) pulls small fish into your mouth. Swim up hard to <b>leap</b> for insects, but watch for seabirds. Deeper levels bring <b>sea mines</b>, <b>currents</b> and <b>falling rocks</b>. <b>Green-and-purple</b> fish flip your controls; the pink <b>Grow Fish</b> makes you bigger on the spot.</p>
+    <p class="hint"><b>SUCK</b> (or E) pulls small fish into your mouth. Swim up hard to <b>leap</b> for insects, but watch for seabirds. Further in you'll meet <b>sea mines</b>, <b>currents</b> and <b>falling rocks</b>. <b>Green-and-purple</b> fish flip your controls; the pink <b>Grow Fish</b> makes you bigger on the spot.</p>
     <p class="hint">In the <b>Kelp Forest</b> (behind the reef's portal), <b>jellyfish</b> drift about: you can never eat them, and touching one stings (you're stunned for a moment). They're on the pink chip at the end of the food chain bar.</p>
-    <p class="hint">Each level hides its own <b>shard</b> in a wreck out in the wide sea (the ◆ row on the HUD shows which you've found). Find all five before the apex and they make an orb that opens a <b>portal</b> to another world's ocean: you start small again but keep some skills. Miss one and the world starts over, faster.</p>
+    <p class="hint">Five <b>shards</b> are hidden in each world (the ◆ row on the HUD shows which you've found). In the reef they glow with gold light at five depths, marked on the depth bar; in the Kelp Forest each level hides one in a wreck. All five make an orb that opens a <b>portal</b> to another world's ocean: you start small again but keep some skills. Beat the Moray with shards missing and you can still go and find them; in the Kelp Forest the world starts over, faster.</p>
     <p class="hint">At the end of a zone its <b>apex predator</b> shows up. Bite its <b>tail</b> (boost into it for a double bite) and stay away from its <b>jaws</b>. When it shakes and a red "!" appears, it's about to lunge; right after a lunge it slows down, so that's your chance.</p>
     <button data-action="back">Back</button>
   </section>

@@ -17,12 +17,13 @@ export function createStage(api) {
   const sizeFor = depth => clamp(Math.ceil((depth - S.safe.base - 0.001) / S.safe.per) + 1, 1, S.sizes); // the size a depth is safe at
   const need = size => S.need.base + S.need.per * (size - 1);
   const growth = rank => S.food[clamp(P.tier - rank, 0, S.food.length - 1)]; // fish about your size fill you most
-  let deep = false, warnT = 0, shownSize = 0;
+  let deep = false, warnT = 0, shownSize = 0, shownShards = '';
 
   function reset() {
     deep = false;
     warnT = 0;
     shownSize = 0;
+    shownShards = '';
   }
 
   // ---------- The sea's fish ----------
@@ -91,6 +92,15 @@ export function createStage(api) {
     $('depthSafe').style.height = `${safeDepth(P.tier) * 100}%`;
     $('depthYou').style.top = `${depthAt(P.y) * 100}%`;
     $('depth').classList.toggle('deep', deep);
+    const left = G.stageShards.map(s => s.i).join();
+    if (shownShards !== `${left}.`) { // gold marks on the gauge: the depths that still hide a shard
+      shownShards = `${left}.`;
+      $('depthShards').replaceChildren(...G.stageShards.map(s => {
+        const m = document.createElement('u');
+        m.style.top = `${depthAt(s.y) * 100}%`;
+        return m;
+      }));
+    }
     if (shownSize !== P.tier) {
       shownSize = P.tier;
       chain();
@@ -113,6 +123,22 @@ export function createStage(api) {
       [chip('danger', some(s + 1, s + 3, 3), 'run'), some(s + 1, s + 3, 3)],
     ].filter(([, f]) => f.length).map(([c]) => c));
   }
+
+  // A shaft of gold light over each shard still hidden, so you can spot it from a way off.
+  scene.add(new Node(g => {
+    if (!G.stage || G.mode !== 'play') return;
+    const v = view();
+    for (const sh of G.stageShards) {
+      if (sh.x < v.x0 - 100 || sh.x > v.x1 + 100 || sh.y > v.y1 + 100 || sh.y + 900 < v.y0) continue;
+      const beam = g.createLinearGradient(0, sh.y - 40, 0, sh.y + 900), a = 0.34 + 0.1 * Math.sin(G.t * 3 + sh.i);
+      beam.addColorStop(0, css(0xffe680, a));
+      beam.addColorStop(1, css(0xffe680, 0));
+      g.fillStyle = beam;
+      g.beginPath();
+      g.moveTo(sh.x - 30, sh.y - 40); g.lineTo(sh.x - 95, sh.y + 900); g.lineTo(sh.x + 95, sh.y + 900); g.lineTo(sh.x + 30, sh.y - 40);
+      g.fill();
+    }
+  }, 6));
 
   // In the sea: a dashed line where your safe water ends.
   scene.add(new Node(g => {

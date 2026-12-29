@@ -31,14 +31,35 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
   await shot('tree');
   await page.tap('#treeNext');
   { const r = await get(() => { step(10); return [app.state, game.G.phase, game.G.level, game.G.player.tier]; }); check('keep swimming returns to the same sea', r[0] === 'playing' && r[1] === 'swim' && r[3] === 3, r); }
-  await ev(() => { const P = game.G.player; while (P.tier < 6) { game.feed(5); } game.G.treeT = 0; step(200); });
+  // shards: five, deeper and deeper; the depth gauge marks them
+  { const r = await get(() => ({ depths: game.G.stageShards.map(s => +game.stage.depthAt(s.y).toFixed(2)), marks: (game.update(1/60), document.querySelectorAll('#depthShards u').length), inRock: game.G.stageShards.filter(s => s.i < 4 && game.G.circles.some(c => Math.hypot(c.x - s.x, c.y - s.y) < c.r)).length })); check('five shards are hidden, each deeper', r.depths.length === 5 && r.marks === 5 && r.inRock === 0 && r.depths.every((d, i) => !i || d > r.depths[i - 1]), r); }
+  const take = () => ev(() => { const P = game.G.player, sh = game.G.stageShards[0]; P.safe = 1e6; Object.assign(P, { x: sh.x, y: sh.y, vx: 0, vy: 0 }); game.update(1/60); return [game.G.shards.size, game.G.stageShards.length]; });
+  { const r = await take(); check('touching a shard takes it', r[0] === 1 && r[1] === 4, r); }
+  // bonus rounds at sizes 5 and 9, and back to the same place afterwards
+  for (const [size, kind] of [[5, 'feast'], [9, 'race']]) {
+    await ev(`(() => { const P = game.G.player; P.safe = 1e6; while (P.tier < ${size}) game.feed(5); Object.assign(P, { x: 900, y: game.stage.yAt(0.3), vx: 0, vy: 0 }); for (let i = 0; i < 200 && app.state === 'playing'; i++) { P.x = 900; game.update(1/60); } })()`);
+    const label = await get(() => document.getElementById('treeNext').textContent);
+    await page.tap('#treeNext');
+    const inside = await get(() => { for (let i = 0; i < 90; i++) game.update(1/60); game.render(); return { kind: game.G.bonus?.kind, stage: game.G.stage, world: WORLD.y }; });
+    await shot(kind);
+    const back = await get(() => { for (let i = 0; i < 8000 && (game.G.bonus || game.G.phase !== 'swim'); i++) game.update(1/60); const P = game.G.player; return { stage: game.G.stage, world: WORLD.y, size: P.tier, x: Math.round(P.x), shards: game.G.shards.size, left: game.G.stageShards.length }; });
+    check(`${kind} bonus at size ${size}, then back where you were`, label === 'Bonus round!' && inside.kind === kind && !inside.stage && back.stage && back.world === 4200 && back.size === size && Math.abs(back.x - 900) < 300 && back.shards === 1 && back.left === 4, { label, inside, back });
+  }
   await go(0.45); await shot('mid');
   await ev(() => { const P = game.G.player; while (P.tier < 10) { game.feed(5); } game.G.treeT = 0; step(200); });
   await go(0.93); await shot('bottom');
   { const r = await get(() => { const P = game.G.player; P.safe = 1e6; while (P.tier < 12) game.feed(10); const A = game.G.apex; return { phase: game.G.phase, tier: P.tier, mode: A?.mode }; }); check('full size wakes the Moray', r.phase === 'apex' && r.tier === 12, r); }
   await ev(() => { const P = game.G.player, L = game.G.lair; for (let i = 0; i < 300; i++) { P.safe = 1e6; Object.assign(P, { x: L.x + 500, y: L.y + 500, vx: 0, vy: 0 }); game.cam.x = L.x + 200; game.cam.y = L.y + 300; game.update(1/60); if (i > 100 && game.G.apex.mode === 'exposed') break; } game.render(); });
   await shot('moray');
-  { const r = await get(() => { const A = game.G.apex; const P = game.G.player; for (let k = 0; k < 40 && game.G.apex && game.G.apex.mode !== 'dying'; k++) { P.safe = 1e6; A.mode = 'exposed'; A.t = 1; A.inv = 0; A.x = P.x; A.y = P.y; A.hx = 1; A.hy = 0; P.x = A.x - A.len * 0.4; game.update(1/60); for (let i = 0; i < 20; i++) game.update(1/60); } for (let i = 0; i < 400 && app.state === 'playing'; i++) game.update(1/60); return [app.state, document.querySelector('#over h2').textContent, document.getElementById('overWho').textContent]; }); check('beating it clears the reef', r[1] === 'REEF CLEARED!', r); }
+  { const r = await get(() => { const A = game.G.apex; const P = game.G.player; for (let k = 0; k < 40 && game.G.apex && game.G.apex.mode !== 'dying'; k++) { P.safe = 1e6; A.mode = 'exposed'; A.t = 1; A.inv = 0; A.x = P.x; A.y = P.y; A.hx = 1; A.hy = 0; P.x = A.x - A.len * 0.4; game.update(1/60); for (let i = 0; i < 20; i++) game.update(1/60); } for (let i = 0; i < 400 && game.G.phase !== 'swim'; i++) game.update(1/60); return { state: app.state, phase: game.G.phase, portal: !!game.G.portal, banner: document.getElementById('banner').textContent }; }); check('beating the Moray without all shards sends you to find them', r.state === 'playing' && r.phase === 'swim' && !r.portal && r.banner.includes('4 more shards'), r); }
+  for (let i = 0; i < 4; i++) await take();
+  { const r = await get(() => ({ shards: game.G.shards.size, phase: game.G.phase, portal: !!game.G.portal })); check('the last shard opens the portal', r.shards === 5 && r.phase === 'portal' && r.portal, r); }
+  await ev(() => { const P = game.G.player, pt = game.G.portal; Object.assign(P, { x: pt.x, y: pt.y, vx: 0, vy: 0 }); game.update(1/60); });
+  { const r = await get(() => app.state); check('swimming in asks which skills to keep', r === 'keep', r); }
+  await page.tap('#keep [data-action=dive]');
+  { const r = await get(() => { for (let i = 0; i < 400 && game.G.phase !== 'swim'; i++) game.update(1/60); game.render(); return { zone: game.G.zone.name, stage: game.G.stage, level: game.G.level, world: WORLD.y, size: game.G.player.tier, shards: game.G.shards.size, gauge: (game.update(1/60), document.getElementById('depth').hidden) }; }); check('the portal leads to the Kelp Forest, in levels', !r.stage && r.zone === 'Kelp Forest' && r.level === 6 && r.world === 1400 && r.size === 1 && r.shards === 0 && r.gauge, r); }
+  await shot('kelp');
+  { const r = await get(() => { game.G.phase = 'keep'; game.G.level = 10; game.enterWorld([]); for (let i = 0; i < 400 && game.G.phase !== 'swim'; i++) game.update(1/60); return { zone: game.G.zone.name, stage: game.G.stage, level: game.G.level, world: WORLD.y, shards: game.G.stageShards.length }; }); check('the next portal comes back to a fresh reef stage', r.stage && r.zone === 'Sunny Reef' && r.level === 11 && r.world === 4200 && r.shards === 5, r); }
   // menu, trials and the sea's size go back to normal
   { const r = await get(() => { toMenu(); const a = [WORLD.y, game.G.stage]; game.startRun(1, 'shark', 'hazards'); return [...a, WORLD.y, game.G.stage, document.getElementById('depth').hidden]; }); check('menu and try-outs use the usual sea', r[0] === 1400 && !r[1] && r[2] === 1400 && !r[3], r); }
   check('no page errors', !errors.length, errors);

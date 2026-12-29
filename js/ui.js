@@ -155,14 +155,14 @@ function quitRun(btn) {
   if (game.pvp.match || !i.score) return toMenu();
   if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Tap again to end the run'; return; }
   game.toMenu(); // the sea goes back to being the backdrop, so nothing can eat you twice
-  runOver({ score: i.score, level: i.level, world: i.world + 1, shards: i.shards });
+  runOver({ score: i.score, level: i.level, world: i.world + 1, shards: i.shards, size: i.size });
 }
 function pauseGame() {
   if (app.state !== 'playing') return;
   app.state = 'paused';
   const i = game.info;
   if (game.pvp.match) { $('pauseInfo').textContent = 'The match carries on while you look at this. Main menu leaves the room.'; return showScreen('pause'); }
-  $('pauseInfo').textContent = `World ${i.world + 1} · ${i.zone} ${i.index + 1}/${LEVELS_PER_ZONE} (level ${i.level}) · ${i.shards}/${LEVELS_PER_ZONE} shards · score ${i.score.toLocaleString()}`;
+  $('pauseInfo').textContent = `World ${i.world + 1} · ${i.zone} ${i.size ? `size ${i.size}/${STAGE.sizes}` : `${i.index + 1}/${LEVELS_PER_ZONE} (level ${i.level})`} · ${i.shards}/${LEVELS_PER_ZONE} shards · score ${i.score.toLocaleString()}`;
   showScreen('pause');
 }
 
@@ -490,7 +490,7 @@ async function postRun(score) {
   $('overRank').textContent = me ? `Leaderboard: #${me.rank} of ${me.of} players` : posted ? '' : "Offline: your score will post next time you're connected.";
 }
 // Called by the game when you get eaten.
-function runOver({ score, level, eatenBy, how, world = 1, shards = 0, cleared = false }) {
+function runOver({ score, level, eatenBy, how, world = 1, shards = 0, size = 0 }) {
   const before = unlockedClasses();
   noteProgress({ level, score });
   const trial = game.G.trial, isBest = !trial && score > best.score;
@@ -500,9 +500,7 @@ function runOver({ score, level, eatenBy, how, world = 1, shards = 0, cleared = 
   }
   app.state = 'over';
   how ??= eatenBy ? `Gulped by ${/^[aeiou]/i.test(eatenBy) ? 'an' : 'a'} ${eatenBy}` : 'You ended the run';
-  const size = game.G.stage ? game.G.player.tier : 0;
-  $('over').querySelector('h2').textContent = cleared ? 'REEF CLEARED!' : 'GULPED!';
-  $('overWho').textContent = cleared ? 'You grew to full size and beat the Giant Moray.' : size ? `${how} at size ${size} of ${STAGE.sizes}.` : `${how} on level ${level}, in world ${world} (${shards}/${LEVELS_PER_ZONE} shards).`;
+  $('overWho').textContent = `${how} ${size ? `at size ${size} of ${STAGE.sizes}` : `on level ${level}`}, in world ${world} (${shards}/${LEVELS_PER_ZONE} shards).`;
   $('overScore').textContent = `Score ${score.toLocaleString()}`;
   $('overBest').textContent = isBest ? 'New best!' : `Best: ${best.score.toLocaleString()}`;
   const fresh = CLASSES.filter(c => unlockedClasses().includes(c.key) && !before.includes(c.key)).map(c => c.name);

@@ -120,6 +120,7 @@ const STAGE = {
   safe: { base: 0.24, per: 0.072 }, margin: 120,
   need: { base: 14, per: 2 }, food: [0, 3.4, 2.4, 1.3],
   foodShare: 0.4, deepHunters: 0.4, population: 34, floating: 42,
+  shardDepths: [0.15, 0.32, 0.5, 0.68], // the shards on floating rocks (the fifth is in the wreck on the floor)
   view: { base: 1000, per: 4.6 }, // how much sea the camera shows: base + per * your length
 };
 

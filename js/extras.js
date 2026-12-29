@@ -20,7 +20,7 @@ export function createExtras(api) {
 
   // ---------- A new level ----------
   function level() {
-    rand = mulberry32(hashSeed(`${G.seed}/${G.level}/extras`));
+    rand = mulberry32(hashSeed(`${G.seed}/${G.stage ? G.world * LEVELS_PER_ZONE + 1 : G.level}/extras`));
     mines = []; currents = []; rocks = []; plankton = []; bugs = []; bird = null; gates = [];
     SURFACE = WORLD.y + 100;
     sucking = 0;

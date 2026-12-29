@@ -211,8 +211,14 @@ zone is dark (eat glowing plankton to see further); swim up hard to leap for ins
 fish flip your controls; SUCK (E) pulls small fish in; bonus rounds follow levels 2 and 4; Extra Life bubbles and the Grow Fish.
 **Try the new stuff** on the main menu starts any of them straight away (those runs save no scores).
 
-## The continuous reef (preview)
-On this branch **Play** starts the Sunny Reef as one deep stage (`js/stage.js`, numbers in `STAGE`): twelve sizes, small fish near
-the surface and big ones further down, a warning and keener hunters if you go too deep, floating rocks on stone columns, and the
-Giant Moray at the bottom. Shards, the portal, the Kelp Forest and bonus rounds aren't part of it yet. Check it with
-`node tools/stage-test.js`.
+## The continuous reef
+The Sunny Reef is one deep stage rather than the five levels described above (`js/stage.js`, numbers in `STAGE`):
+- **Twelve sizes**, small fish near the surface and big ones further down. Go deeper than your size is ready for and a warning
+  shows and hunters come for you. Floating rocks stand on stone spires; each reef fish has its own silhouette (`js/looks.js`).
+- **Five shards** at five depths (four on floating rocks, one in the wreck), marked on the depth gauge.
+- **Bonus rounds** at sizes 5 and 9, then back to where you were.
+- **The Giant Moray** wakes at size 12. With all five shards, beating it opens the portal; otherwise find the rest first.
+- **The Kelp Forest** behind the portal is still played in five levels, and the portal after it returns to a fresh, faster reef.
+
+Check it with `node tools/stage-test.js`. `tools/playtest.js` tests the level-by-level game (`window.classicLevels`), which the
+Kelp Forest and online play still use.

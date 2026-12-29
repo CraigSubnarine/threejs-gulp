@@ -558,6 +558,7 @@ export function makeZone(zone, spot, scene, rand, clear = []) {
   return {
     group,
     circles,
+    floating: stalks, // the floating rock clusters: { x, y, r }
     kelp: kelp.length,
     drawBack,
     drawFront,
