@@ -33,6 +33,24 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
   { const r = await get(() => { step(10); return [app.state, game.G.phase, game.G.level, game.G.player.tier]; }); check('keep swimming returns to the same sea', r[0] === 'playing' && r[1] === 'swim' && r[3] === 3, r); }
   // shards: five, deeper and deeper; the depth gauge marks them
   { const r = await get(() => ({ depths: game.G.stageShards.map(s => +game.stage.depthAt(s.y).toFixed(2)), marks: (game.update(1/60), document.querySelectorAll('#depthShards u').length), inRock: game.G.stageShards.filter(s => s.i < 4 && game.G.circles.some(c => Math.hypot(c.x - s.x, c.y - s.y) < c.r)).length })); check('five shards are hidden, each deeper', r.depths.length === 5 && r.marks === 5 && r.inRock === 0 && r.depths.every((d, i) => !i || d > r.depths[i - 1]), r); }
+  // every shard can be reached by the biggest fish (the orca, at full size): flood the sea from the surface, round the rocks
+  { const r = await get(() => {
+      const R = STAGE.len * STAGE.grow ** STAGE.sizes * SHAPE_R.orca, stuck = [];
+      for (let seed = 1; seed <= 25; seed++) {
+        game.startRun(seed);
+        const G = game.G, step = 24, free = (x, y) => Math.abs(x) < WORLD.x - 40 && y > -WORLD.y + R * 0.8 && y < WORLD.y && !G.circles.some(c => Math.hypot(c.x - x, c.y - y) < c.r + R);
+        for (const s of G.stageShards) { // from the shard outwards, until it gets well clear of everything round it
+          const reach = R + 45, todo = [], seen = new Set();
+          const add = (i, j) => { const k = i + ',' + j; if (!seen.has(k) && free(s.x + i * step, s.y + j * step)) { seen.add(k); todo.push([i, j]); } };
+          for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) if (Math.hypot(i * step, j * step) < reach) add(i, j);
+          let out = false; // "clear" = 900 away, in any direction
+          while (todo.length && !out) { const [i, j] = todo.pop(); out = Math.hypot(i, j) * step > 900; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add(i + a, j + b); }
+          if (!out) stuck.push({ seed, shard: s.i });
+        }
+      }
+      game.startRun(7); game.G.player.safe = 1e6; step(2);
+      return { stuck: stuck.slice(0, 5), count: stuck.length };
+    }); check('a full-size fish can reach every shard (25 seas)', r.count === 0, r); }
   const take = () => ev(() => { const P = game.G.player, sh = game.G.stageShards[0]; P.safe = 1e6; Object.assign(P, { x: sh.x, y: sh.y, vx: 0, vy: 0 }); game.update(1/60); return [game.G.shards.size, game.G.stageShards.length]; });
   { const r = await take(); check('touching a shard takes it', r[0] === 1 && r[1] === 4, r); }
   // bonus rounds at sizes 5 and 9, and back to the same place afterwards

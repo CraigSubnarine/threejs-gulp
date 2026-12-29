@@ -813,7 +813,9 @@ export function makeWreck(rand) {
   hull(-470, floor + 150, 680, 230, 0.22, 0x7a593c);
   hull(450, floor + 165, 620, 240, -0.3, 0x6b4e34);
   const mx0 = -560, my0 = floor + 520, mx1 = 560, my1 = floor + 400;
-  for (let k = 0; k <= 12; k++) circles.push({ x: mx0 + (mx1 - mx0) * k / 12, y: my0 + (my1 - my0) * k / 12, r: 40 });
+  // The mast snapped in the middle: the way down to the shard, wide enough for the biggest fish.
+  const snap = 210, mastY = x => my0 + (my1 - my0) * (x - mx0) / (mx1 - mx0), mast = [[mx0, -snap], [snap, mx1]];
+  for (const [a, b] of mast) for (let k = 0; k <= 4; k++) { const x = a + (b - a) * k / 4; circles.push({ x, y: mastY(x), r: 40 }); }
   for (const x of [-980 + R(-60, 60), 920 + R(-60, 60), -1130 + R(-40, 40)]) {
     const s = R(90, 130), a = R(-0.2, 0.2);
     crates.push({ x, s, a });
@@ -839,8 +841,10 @@ export function makeWreck(rand) {
       g.fillStyle = css(0x3e2c1e); g.fillRect(-len / 2 * 0.9, h / 2 - 8, len * 0.85, 22);
       g.restore();
     }
-    g.beginPath(); g.moveTo(mx0, my0); g.lineTo(mx1, my1); stroke(g, OUTLINE, 70); stroke(g, 0x6a4c33, 52);
-    g.beginPath(); g.moveTo(mx0 + 40, my0 + 6); g.lineTo(mx1 - 40, my1 + 6); stroke(g, 0x8a684a, 12);
+    for (const [a, b] of mast) {
+      g.beginPath(); g.moveTo(a, mastY(a)); g.lineTo(b, mastY(b)); stroke(g, OUTLINE, 70); stroke(g, 0x6a4c33, 52);
+      g.beginPath(); g.moveTo(a + 25, mastY(a) + 6); g.lineTo(b - 25, mastY(b) + 6); stroke(g, 0x8a684a, 12);
+    }
     g.beginPath(); g.moveTo(-160, my0 - 45); g.quadraticCurveTo(-60, my0 - 260, -190, my0 - 290); g.quadraticCurveTo(-240, my0 - 180, -300, my0 - 30); g.closePath();
     g.fillStyle = 'rgba(226,218,190,0.8)'; g.fill();
     for (const { x, s, a } of crates) {
